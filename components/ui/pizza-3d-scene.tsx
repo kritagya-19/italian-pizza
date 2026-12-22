@@ -3,7 +3,7 @@
 import * as React from "react"
 import * as THREE from "three"
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js"
-import { createPizzaTextures, hydrateIngredientTextures } from "./pizza-3d-textures"
+import { createPizzaTextures, hydratePizzaTextures } from "./pizza-3d-textures"
 
 export type Pizza3DSceneProps = {
   scrollProgressRef: React.MutableRefObject<number>
@@ -11,17 +11,14 @@ export type Pizza3DSceneProps = {
   className?: string
 }
 
-const DOUGH_TEX_URL = "/src/assets/images/tex_pizza_dough_1797920182398.jpg"
-const SAUCE_TEX_URL = "/src/assets/images/tex_san_marzano_sauce_1797920180948.jpg"
-const CHEESE_TEX_URL = "/src/assets/images/tex_mozzarella_melted_1797920182494.jpg"
-const BASIL_TEX_URL = "/src/assets/images/garnish_basil_leaf.png"
+const TEXTURE_URLS = {
+  dough: "/src/assets/images/tex_pizza_dough_1797920182398.jpg",
+  sauce: "/src/assets/images/tex_san_marzano_sauce_1797920180948.jpg",
+  cheese: "/src/assets/images/tex_mozzarella_melted_1797920182494.jpg",
+  basil: "/src/assets/images/garnish_basil_leaf.png",
+}
 
 // Pre-allocated math helpers (zero GC inside render loop)
-const _mat4 = new THREE.Matrix4()
-const _pos = new THREE.Vector3()
-const _quat = new THREE.Quaternion()
-const _scale = new THREE.Vector3()
-const _euler = new THREE.Euler()
 const _color = new THREE.Color()
 
 const CAMERA_FOV = 34
@@ -37,59 +34,98 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t
 }
 
-/** Sculpted airy Neapolitan dough + blistered puffed cornicione with organic hand-stretched waves. */
+/**
+ * Hand-stretched Neapolitan dough + puffed airy cornicione with organic multi-harmonic
+ * oven blisters and TRUE arc-length wrapped UVs matching the polar-unwrapped real dough photo.
+ */
 function buildDoughGeometry(): THREE.BufferGeometry {
   const profile: THREE.Vector2[] = [
-    new THREE.Vector2(0.001, -0.09),
-    new THREE.Vector2(1.48, -0.09),
-    new THREE.Vector2(1.94, -0.06),
-    new THREE.Vector2(2.26, 0.04),
-    new THREE.Vector2(2.42, 0.19),
-    new THREE.Vector2(2.40, 0.37),
-    new THREE.Vector2(2.23, 0.49),
-    new THREE.Vector2(1.98, 0.50),
-    new THREE.Vector2(1.80, 0.37),
-    new THREE.Vector2(1.68, 0.17),
-    new THREE.Vector2(1.50, 0.10),
-    new THREE.Vector2(0.001, 0.09),
+    new THREE.Vector2(0.001, -0.075),
+    new THREE.Vector2(1.42, -0.072),
+    new THREE.Vector2(1.86, -0.052),
+    new THREE.Vector2(2.14, 0.016),
+    new THREE.Vector2(2.33, 0.13),
+    new THREE.Vector2(2.38, 0.25),
+    new THREE.Vector2(2.31, 0.39),
+    new THREE.Vector2(2.14, 0.47),
+    new THREE.Vector2(1.92, 0.45),
+    new THREE.Vector2(1.75, 0.31),
+    new THREE.Vector2(1.64, 0.145),
+    new THREE.Vector2(1.44, 0.088),
+    new THREE.Vector2(0.001, 0.082),
   ]
-  const geo = new THREE.LatheGeometry(profile, 96)
 
+  const arcLen: number[] = [0]
+  for (let i = 1; i < profile.length; i++) {
+    arcLen.push(arcLen[i - 1] + profile[i].distanceTo(profile[i - 1]))
+  }
+  const totalArc = Math.max(0.0001, arcLen[arcLen.length - 1])
+
+  const segs = 128
+  const geo = new THREE.LatheGeometry(profile, segs)
   const p = geo.attributes.position
   const uv = geo.attributes.uv
-  for (let i = 0; i < p.count; i++) {
-    let x = p.getX(i)
-    let y = p.getY(i)
-    let z = p.getZ(i)
-    const r = Math.hypot(x, z)
-    const ang = Math.atan2(z, x)
-    const rimMask = smooth(1.60, 2.12, r)
-    const wobble =
-      Math.sin(ang * 5 + 0.4) * 0.036 +
-      Math.cos(ang * 9 - 1.1) * 0.022 +
-      Math.sin(ang * 13 + 2.2) * 0.015
-    const scaleR = 1 + wobble * rimMask
-    x *= scaleR
-    z *= scaleR
-    if (y > 0.12) {
-      y +=
-        (Math.sin(ang * 7 + 0.8) * 0.036 +
-          Math.cos(ang * 11 - 0.5) * 0.025 +
-          Math.sin(ang * 19 + 0.2) * 0.014) *
-        rimMask
+  const ringCount = profile.length
+
+  for (let s = 0; s <= segs; s++) {
+    const uFrac = s / segs
+    for (let k = 0; k < ringCount; k++) {
+      const idx = s * ringCount + k
+      let x = p.getX(idx)
+      let y = p.getY(idx)
+      let z = p.getZ(idx)
+      const r = Math.hypot(x, z)
+      const ang = Math.atan2(z, x)
+
+      // Subtle hand-stretched oval asymmetry + puffy air pockets along cornicione
+      const rimMask = smooth(1.56, 2.02, r)
+      const topMask = smooth(0.14, 0.42, y)
+      const puffRadial =
+        Math.sin(ang * 3 + 0.4) * 0.022 +
+        Math.cos(ang * 6 - 0.8) * 0.018 +
+        Math.sin(ang * 11 + 1.2) * 0.011 +
+        Math.cos(ang * 17 - 0.3) * 0.006
+      const puffHeight =
+        (Math.sin(ang * 5 + 0.7) * 0.036 +
+          Math.cos(ang * 8 - 0.5) * 0.028 +
+          Math.sin(ang * 13 + 2.1) * 0.016) *
+        rimMask *
+        topMask
+
+      // Gentle radial floor bubbles visible when exploded
+      const floorMask = (1 - rimMask) * smooth(0.02, 0.08, y)
+      const floorBubble =
+        (Math.sin(x * 3.8 + 0.5) * Math.cos(z * 3.6 - 0.3) * 0.012 +
+          Math.sin(r * 6.2) * 0.005) *
+        floorMask
+
+      const scaleR = 1 + puffRadial * rimMask
+      x *= scaleR
+      z *= scaleR
+      y += puffHeight + floorBubble
+
+      p.setXYZ(idx, x, y, z)
+      // Align arc-length V with our polar-unwrapped dough strip
+      uv.setXY(idx, uFrac, arcLen[k] / totalArc)
     }
-    p.setXYZ(i, x, y, z)
-    // Planar top-down UVs matched cleanly inside our cropped dough-only photo texture
-    uv.setXY(i, x / 5.02 + 0.5, z / 5.02 + 0.5)
   }
   geo.computeVertexNormals()
   geo.computeBoundingSphere()
   return geo
 }
 
-/** Organic slightly domed San Marzano tomato sauce disc tucked cleanly inside the crust well. */
+/** Smoothly beveled organic San Marzano crushed tomato passata disc with ladle-swirl relief. */
 function buildSauceGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.CylinderGeometry(1.80, 1.77, 0.085, 84, 1)
+  const profile: THREE.Vector2[] = [
+    new THREE.Vector2(0.001, -0.028),
+    new THREE.Vector2(1.69, -0.028),
+    new THREE.Vector2(1.78, -0.010),
+    new THREE.Vector2(1.795, 0.012),
+    new THREE.Vector2(1.75, 0.030),
+    new THREE.Vector2(1.60, 0.038),
+    new THREE.Vector2(0.001, 0.042),
+  ]
+  const geo = new THREE.LatheGeometry(profile, 96)
   const p = geo.attributes.position
   const uv = geo.attributes.uv
   for (let i = 0; i < p.count; i++) {
@@ -98,13 +134,20 @@ function buildSauceGeometry(): THREE.BufferGeometry {
     let z = p.getZ(i)
     const r = Math.hypot(x, z)
     const ang = Math.atan2(z, x)
-    const edge = smooth(1.36, 1.80, r)
-    const wave = Math.sin(ang * 6 + 0.5) * 0.03 + Math.cos(ang * 10 - 0.2) * 0.018
+    const edge = smooth(1.18, 1.78, r)
+    const wave =
+      Math.sin(ang * 4 + 0.35) * 0.026 +
+      Math.cos(ang * 7 - 0.8) * 0.018 +
+      Math.sin(ang * 11 + 1.5) * 0.009
     x *= 1 + wave * edge
     z *= 1 + wave * edge
+
     if (y > 0) {
-      y += Math.sin(x * 3.1) * Math.cos(z * 2.8) * 0.022 + Math.cos(r * 4.5) * 0.008
+      // Concentric ladle-swirl ridge + natural crushed pulp undulation
+      const swirl = Math.sin(r * 5.2 + ang * 0.5) * 0.007 + Math.sin(x * 3.1) * Math.cos(z * 2.9) * 0.011
+      y += swirl * (1 - edge * 0.45)
     }
+
     p.setXYZ(i, x, y, z)
     uv.setXY(i, x / 3.72 + 0.5, z / 3.72 + 0.5)
   }
@@ -113,48 +156,85 @@ function buildSauceGeometry(): THREE.BufferGeometry {
   return geo
 }
 
-/** Build an irregular, hand-torn melted fior di latte mozzarella puddle variant. */
-function buildMozzarellaBlob(seed: number): THREE.BufferGeometry {
-  const geo = new THREE.SphereGeometry(0.43, 28, 18)
+/**
+ * Flat-organic melted fior di latte pool (ExtrudeGeometry with feathered rounded bevels)
+ * and gently domed molten surface with properly scaled UVs for the real melted mozzarella photo.
+ */
+function buildMozzarellaPool(variant: number): THREE.BufferGeometry {
+  const pts: THREE.Vector2[] = []
+  const count = 16
+  const baseRx = variant === 0 ? 0.52 : variant === 1 ? 0.44 : variant === 2 ? 0.38 : 0.30
+  const baseRy = variant === 0 ? 0.38 : variant === 1 ? 0.40 : variant === 2 ? 0.29 : 0.24
+  const p1 = variant * 1.7 + 0.35
+  const p2 = variant * 2.9 - 0.7
+
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2
+    const k =
+      1 +
+      Math.sin(a * 2 + p1) * 0.16 +
+      Math.cos(a * 3 + p2) * 0.13 +
+      Math.sin(a * 5 + variant) * 0.05
+    pts.push(new THREE.Vector2(Math.cos(a) * baseRx * k, Math.sin(a) * baseRy * k))
+  }
+
+  const curve = new THREE.SplineCurve([...pts, pts[0]])
+  const sampled = curve.getPoints(44)
+  const shape = new THREE.Shape(sampled)
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.022,
+    bevelEnabled: true,
+    bevelThickness: 0.026,
+    bevelSize: 0.045,
+    bevelSegments: 6,
+    curveSegments: 16,
+  })
+  geo.rotateX(-Math.PI / 2)
+
+  // Gentle molten top-surface organic dimples + normalized world UVs so cheese photo maps crisp
   const p = geo.attributes.position
   const uv = geo.attributes.uv
-  const ph1 = seed * 1.73
-  const ph2 = seed * 2.91
-  const ph3 = seed * 4.17
   for (let i = 0; i < p.count; i++) {
-    let x = p.getX(i)
+    const x = p.getX(i)
     let y = p.getY(i)
-    let z = p.getZ(i)
-    const ang = Math.atan2(z, x)
-    const r = Math.hypot(x, z)
-    const blob =
-      1 +
-      Math.sin(ang * 2 + ph1) * 0.16 +
-      Math.cos(ang * 3 + ph2) * 0.13 +
-      Math.sin(ang * 5 + ph3) * 0.07
-    x *= blob
-    z *= blob
-    // Soft flat underside sitting naturally on sauce; puffy undulating molten dome on top
-    y = y < 0 ? y * 0.16 : y * 0.34 + Math.sin(r * 5.2 + ph1) * 0.018
-    p.setXYZ(i, x, y, z)
-    uv.setXY(i, x * 0.8 + 0.5, z * 0.8 + 0.5)
+    const z = p.getZ(i)
+    if (y > 0.01) {
+      const distNorm = Math.hypot(x / baseRx, z / baseRy)
+      const dome = Math.max(0, 1 - distNorm * distNorm) * 0.016
+      const ripple = Math.sin(x * 7.2 + variant * 1.3) * Math.cos(z * 6.8 - variant) * 0.004
+      y += dome + ripple
+      p.setY(i, y)
+    }
+    uv.setXY(i, x * 0.85 + 0.5 + variant * 0.17, z * 0.85 + 0.5 - variant * 0.11)
   }
+
   geo.computeVertexNormals()
   geo.computeBoundingSphere()
   return geo
 }
 
-/** Gently cupped and arched basil leaf carrier for the crisp real transparent basil leaf PNG cutout. */
-function buildBasilCardGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.PlaneGeometry(0.88, 1.02, 12, 14)
+/**
+ * Natural doubly-curved botanical basil leaf carrier (3 subtle curl variants).
+ * Paired with our straightened photographic basil leaf cutout, vein normalMap & waxy roughnessMap.
+ */
+function buildBasilCardGeometry(variant: number): THREE.BufferGeometry {
+  const geo = new THREE.PlaneGeometry(0.84, 0.96, 14, 16)
   const p = geo.attributes.position
+  const foldSign = variant === 1 ? 1.25 : variant === 2 ? 0.85 : 1.0
+  const tipDroop = variant === 2 ? 0.11 : variant === 1 ? 0.04 : 0.07
+  const twistAmp = variant === 1 ? 0.06 : variant === 2 ? -0.05 : 0.02
+
   for (let i = 0; i < p.count; i++) {
-    const ux = THREE.MathUtils.clamp(p.getX(i) / 0.44, -1, 1)
-    const uy = THREE.MathUtils.clamp(p.getY(i) / 0.51, -1, 1)
+    const ux = THREE.MathUtils.clamp(p.getX(i) / 0.42, -1, 1)
+    const uy = THREE.MathUtils.clamp(p.getY(i) / 0.48, -1, 1)
     const v = THREE.MathUtils.clamp((uy + 1) * 0.5, 0, 1)
-    const arch = Math.sin(v * Math.PI) * 0.13 - v * v * 0.04
-    const cup = ux * ux * 0.075
-    p.setXYZ(i, ux * 0.44, arch + cup, (v - 0.5) * 1.02)
+    const arch = Math.sin(v * Math.PI) * 0.105 - Math.pow(v, 1.8) * tipDroop
+    const midribFold = Math.abs(ux) * 0.055 * foldSign
+    const cup = ux * ux * 0.045
+    const edgeWave = Math.sin(v * Math.PI * 3.0 + variant) * 0.012 * Math.abs(ux)
+    const twist = ux * (v - 0.5) * twistAmp
+    p.setXYZ(i, ux * 0.42, arch + midribFold + cup + edgeWave + twist, (v - 0.5) * 0.96)
   }
   geo.computeVertexNormals()
   geo.computeBoundingSphere()
@@ -169,16 +249,10 @@ type LayerTargets = {
   polar: number
   radius: number
   lookY: number
-  emberBoost: number
   spinSpeed: number
 }
 
-// Smooth dramatic 4-layer explode keyframes locked 1:1 to live DOM chapter centers:
-// 0.00 = Entry (assembled overhead-to-3/4 matching the full-screen Margherita)
-// 0.25 = Ch.01 (72-Hour Dough — upper layers soar cleanly upward revealing blistered crust)
-// 0.50 = Ch.02 (San Marzano Sauce — dough drops, glistening ruby tomato sauce takes center)
-// 0.75 = Ch.03 (485°C Wood Fire — full dramatic vertical 4-layer explode + embers)
-// 1.00 = Closing CTA (reassembled hot glistening Margherita)
+// Smooth dramatic 4-layer explode keyframes locked 1:1 to live DOM chapter centers
 const KEYFRAMES: { t: number; pose: LayerTargets }[] = [
   {
     t: 0.0,
@@ -187,53 +261,49 @@ const KEYFRAMES: { t: number; pose: LayerTargets }[] = [
       sauceY: 0,
       cheeseY: 0,
       basilY: 0,
-      polar: 0.42,
+      polar: 0.44,
       radius: 7.4,
       lookY: 0.0,
-      emberBoost: 0.10,
-      spinSpeed: 0.12,
+      spinSpeed: 0.10,
     },
   },
   {
     t: 0.25,
     pose: {
-      doughY: -0.38,
-      sauceY: 0.88,
-      cheeseY: 1.62,
-      basilY: 2.32,
-      polar: 1.18,
-      radius: 8.6,
-      lookY: 0.30,
-      emberBoost: 0.28,
-      spinSpeed: 0.18,
+      doughY: -0.36,
+      sauceY: 0.84,
+      cheeseY: 1.56,
+      basilY: 2.22,
+      polar: 1.15,
+      radius: 8.5,
+      lookY: 0.28,
+      spinSpeed: 0.15,
     },
   },
   {
     t: 0.50,
     pose: {
-      doughY: -1.06,
-      sauceY: 0.14,
-      cheeseY: 1.24,
-      basilY: 2.02,
-      polar: 0.98,
-      radius: 8.4,
-      lookY: 0.24,
-      emberBoost: 0.48,
-      spinSpeed: 0.16,
+      doughY: -1.00,
+      sauceY: 0.16,
+      cheeseY: 1.18,
+      basilY: 1.94,
+      polar: 0.96,
+      radius: 8.3,
+      lookY: 0.22,
+      spinSpeed: 0.14,
     },
   },
   {
     t: 0.75,
     pose: {
-      doughY: -1.62,
-      sauceY: -0.36,
-      cheeseY: 0.86,
-      basilY: 2.02,
-      polar: 1.14,
-      radius: 9.6,
-      lookY: 0.18,
-      emberBoost: 1.0,
-      spinSpeed: 0.24,
+      doughY: -1.52,
+      sauceY: -0.32,
+      cheeseY: 0.82,
+      basilY: 1.92,
+      polar: 1.12,
+      radius: 9.4,
+      lookY: 0.16,
+      spinSpeed: 0.20,
     },
   },
   {
@@ -243,11 +313,10 @@ const KEYFRAMES: { t: number; pose: LayerTargets }[] = [
       sauceY: 0,
       cheeseY: 0,
       basilY: 0,
-      polar: 0.90,
+      polar: 0.88,
       radius: 7.3,
       lookY: 0.04,
-      emberBoost: 0.26,
-      spinSpeed: 0.16,
+      spinSpeed: 0.13,
     },
   },
 ]
@@ -273,7 +342,6 @@ function getPoseFromScroll(rawP: number): LayerTargets {
     polar: lerp(k0.pose.polar, k1.pose.polar, s),
     radius: lerp(k0.pose.radius, k1.pose.radius, s),
     lookY: lerp(k0.pose.lookY, k1.pose.lookY, s),
-    emberBoost: lerp(k0.pose.emberBoost, k1.pose.emberBoost, s),
     spinSpeed: lerp(k0.pose.spinSpeed, k1.pose.spinSpeed, s),
   }
 }
@@ -321,7 +389,7 @@ export default function Pizza3DScene({
 
     renderer.outputColorSpace = THREE.SRGBColorSpace
     renderer.toneMapping = THREE.ACESFilmicToneMapping
-    renderer.toneMappingExposure = 1.0
+    renderer.toneMappingExposure = 0.84
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2))
     renderer.shadowMap.enabled = !isSoftwareGl
     renderer.shadowMap.type = THREE.PCFSoftShadowMap
@@ -346,7 +414,7 @@ export default function Pizza3DScene({
 
     const scene = new THREE.Scene()
 
-    // Studio Environment Reflection (every device) — dialed per material for appetizing contrast
+    // Studio Environment Reflection for authentic wet sauce, melted dairy, and basil cuticle catches
     const pmremGenerator = new THREE.PMREMGenerator(renderer)
     const envRT = pmremGenerator.fromScene(new RoomEnvironment(), 0.04)
     scene.environment = envRT.texture
@@ -356,46 +424,37 @@ export default function Pizza3DScene({
     camera.position.set(0, 6.2, 2.2)
     camera.lookAt(0, 0, 0)
 
-    // Warm Hearth Food-Photography Lighting Rig
-    const hemi = new THREE.HemisphereLight(0xfff1dc, 0x380208, 0.48)
+    // Rich Moody Pizzeria Food-Photography Rig (warm raking side key, crisp shadow depth, zero white wash)
+    const hemi = new THREE.HemisphereLight(0xe2d6c6, 0x260205, 0.26)
     scene.add(hemi)
 
-    const keyLight = new THREE.DirectionalLight(0xffe1b8, 2.35)
-    keyLight.position.set(4.5, 7.2, 4.0)
+    const keyLight = new THREE.DirectionalLight(0xffd8a8, 1.95)
+    keyLight.position.set(5.2, 5.4, 3.6)
     keyLight.castShadow = !isSoftwareGl
-    keyLight.shadow.mapSize.set(1024, 1024)
+    keyLight.shadow.mapSize.set(isSoftwareGl ? 512 : 2048, isSoftwareGl ? 512 : 2048)
+    keyLight.shadow.radius = 3.5
     keyLight.shadow.camera.near = 1
     keyLight.shadow.camera.far = 24
     keyLight.shadow.camera.left = -4.8
     keyLight.shadow.camera.right = 4.8
     keyLight.shadow.camera.top = 4.8
     keyLight.shadow.camera.bottom = -4.8
-    keyLight.shadow.bias = -0.0005
+    keyLight.shadow.bias = -0.0004
     keyLight.shadow.normalBias = 0.02
     scene.add(keyLight)
 
-    const rimLight = new THREE.DirectionalLight(0xffa452, 1.75)
-    rimLight.position.set(-5.2, 3.6, -4.6)
+    const rimLight = new THREE.DirectionalLight(0xf5ae6e, 0.78)
+    rimLight.position.set(-4.4, 3.6, -4.8)
     scene.add(rimLight)
 
-    const fillLight = new THREE.DirectionalLight(0xffe8e4, 0.34)
-    fillLight.position.set(-4.2, 1.4, 4.8)
+    const fillLight = new THREE.DirectionalLight(0xf0dcd0, 0.20)
+    fillLight.position.set(-4.6, 2.0, 4.4)
     scene.add(fillLight)
 
-    // Instant rich fallback + dedicated photo-grade layer textures + Sobel normal/roughness maps
     const maxAniso = renderer.capabilities.getMaxAnisotropy()
     const textures = createPizzaTextures(maxAniso)
     let disposed = false
-    hydrateIngredientTextures(
-      textures,
-      {
-        dough: DOUGH_TEX_URL,
-        sauce: SAUCE_TEX_URL,
-        cheese: CHEESE_TEX_URL,
-        basil: BASIL_TEX_URL,
-      },
-      () => disposed
-    )
+    hydratePizzaTextures(textures, TEXTURE_URLS, () => disposed)
 
     const geometries: THREE.BufferGeometry[] = []
     const materials: THREE.Material[] = []
@@ -409,15 +468,15 @@ export default function Pizza3DScene({
       return m
     }
 
-    // Master Pizza Assembly (positioned cleanly right of center on desktop, zero box edge!)
+    // Master Pizza Assembly (positioned cleanly right of center while camera looks at x=0)
     const stageOffsetGroup = new THREE.Group()
     scene.add(stageOffsetGroup)
 
     const rootGroup = new THREE.Group()
     stageOffsetGroup.add(rootGroup)
 
-    // Soft radial contact shadow plane
-    const shadowGeo = trackGeo(new THREE.PlaneGeometry(6.8, 6.8))
+    // Soft radial contact shadow plane beneath the crust
+    const shadowGeo = trackGeo(new THREE.PlaneGeometry(6.9, 6.9))
     const shadowMat = trackMat(
       new THREE.MeshBasicMaterial({
         map: textures.shadowMap,
@@ -431,18 +490,18 @@ export default function Pizza3DScene({
     shadowPlane.position.y = -0.56
     rootGroup.add(shadowPlane)
 
-    // 1. REAL BAKED DOUGH & BLISTERED CORNICIONE
+    // 1. WOOD-FIRED ARTISAN DOUGH & CORNICIONE (polar photo strip + Sobel normal + matte/crisp roughnessMap)
     const doughGroup = new THREE.Group()
     const doughGeo = trackGeo(buildDoughGeometry())
     const doughMat = trackMat(
       new THREE.MeshStandardMaterial({
         map: textures.doughMap,
         normalMap: textures.doughNormal,
-        normalScale: new THREE.Vector2(1.15, 1.15),
-        roughnessMap: textures.doughRough,
+        normalScale: new THREE.Vector2(1.35, 1.35),
+        roughnessMap: textures.doughRoughness,
         roughness: 1.0,
-        metalness: 0.02,
-        envMapIntensity: 0.14,
+        metalness: 0.0,
+        envMapIntensity: 0.08,
       })
     )
     const doughMesh = new THREE.Mesh(doughGeo, doughMat)
@@ -451,7 +510,7 @@ export default function Pizza3DScene({
     doughGroup.add(doughMesh)
     rootGroup.add(doughGroup)
 
-    // 2. REAL HAND-CRUSHED SAN MARZANO DOP SAUCE
+    // 2. CRUSHED SAN MARZANO DOP SAUCE (de-glared photo + Sobel normal + subtle wet oil roughnessMap)
     const sauceGroup = new THREE.Group()
     const sauceGeo = trackGeo(buildSauceGeometry())
     const sauceMat = trackMat(
@@ -459,84 +518,98 @@ export default function Pizza3DScene({
         map: textures.sauceMap,
         normalMap: textures.sauceNormal,
         normalScale: new THREE.Vector2(1.25, 1.25),
-        roughnessMap: textures.sauceRough,
+        roughnessMap: textures.sauceRoughness,
         roughness: 1.0,
-        metalness: 0.02,
-        clearcoat: 0.85,
-        clearcoatRoughness: 0.12,
-        envMapIntensity: 0.34,
+        metalness: 0.0,
+        clearcoat: 0.14,
+        clearcoatRoughness: 0.28,
+        envMapIntensity: 0.18,
       })
     )
     const sauceMesh = new THREE.Mesh(sauceGeo, sauceMat)
-    sauceMesh.position.y = 0.12
+    sauceMesh.position.y = 0.13
     sauceMesh.castShadow = !isSoftwareGl
     sauceMesh.receiveShadow = !isSoftwareGl
     sauceGroup.add(sauceMesh)
 
-    // Glistening golden extra-virgin olive oil micro-pools
-    const oilGeo = trackGeo(new THREE.SphereGeometry(0.11, 14, 10))
+    // Ultra-thin organic extra-virgin olive oil sheen puddles (NOT yellow spheres!)
+    const oilGeo = trackGeo(new THREE.PlaneGeometry(0.46, 0.46))
     const oilMat = trackMat(
       new THREE.MeshPhysicalMaterial({
-        color: 0xd4a017,
-        roughness: 0.06,
-        metalness: 0.05,
-        clearcoat: 1.0,
+        color: 0x99700e,
+        alphaMap: textures.oilAlpha,
         transparent: true,
-        opacity: 0.82,
-        envMapIntensity: 0.72,
+        opacity: 0.34,
+        roughness: 0.10,
+        metalness: 0.0,
+        clearcoat: 0.75,
+        clearcoatRoughness: 0.12,
+        envMapIntensity: 0.55,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
       })
     )
-    const oilSpots: [number, number, number, number][] = [
-      [0.82, 0.168, 0.44, 1.25],
-      [-0.64, 0.168, 0.86, 1.05],
-      [-1.08, 0.168, -0.34, 1.15],
-      [0.26, 0.168, -1.10, 0.95],
-      [1.18, 0.168, -0.58, 1.18],
-      [-0.18, 0.168, 0.34, 0.88],
+    const oilPlacements = [
+      { x: 0.42, z: -0.42, s: 1.15, rot: 0.4 },
+      { x: -0.52, z: 0.26, s: 0.92, rot: 2.1 },
+      { x: 0.28, z: 0.68, s: 0.85, rot: 1.2 },
+      { x: -0.18, z: -0.66, s: 0.72, rot: 2.8 },
     ]
-    oilSpots.forEach(([ox, oy, oz, sc]) => {
-      const drop = new THREE.Mesh(oilGeo, oilMat)
-      drop.position.set(ox, oy, oz)
-      drop.scale.set(sc, 0.18, sc * 0.86)
-      sauceGroup.add(drop)
+    oilPlacements.forEach((o) => {
+      const puddle = new THREE.Mesh(oilGeo, oilMat)
+      puddle.rotation.x = -Math.PI / 2
+      puddle.rotation.z = o.rot
+      puddle.position.set(o.x, 0.172, o.z)
+      puddle.scale.setScalar(o.s)
+      sauceGroup.add(puddle)
     })
     rootGroup.add(sauceGroup)
 
-    // 3. HAND-TORN MELTED FIOR DI LATTE MOZZARELLA (3 organic shapes × 11 placements)
+    // 3. MELTED FIOR DI LATTE MOZZARELLA POOLS (4 organic flat shapes, warm rich dairy ivory — zero white veil)
     const cheeseGroup = new THREE.Group()
     const mozzGeos = [
-      trackGeo(buildMozzarellaBlob(1)),
-      trackGeo(buildMozzarellaBlob(2)),
-      trackGeo(buildMozzarellaBlob(3)),
+      trackGeo(buildMozzarellaPool(0)),
+      trackGeo(buildMozzarellaPool(1)),
+      trackGeo(buildMozzarellaPool(2)),
+      trackGeo(buildMozzarellaPool(3)),
     ]
     const mozzMat = trackMat(
       new THREE.MeshPhysicalMaterial({
         map: textures.cheeseMap,
         normalMap: textures.cheeseNormal,
-        normalScale: new THREE.Vector2(0.85, 0.85),
-        roughnessMap: textures.cheeseRough,
+        normalScale: new THREE.Vector2(1.05, 1.05),
+        roughnessMap: textures.cheeseRoughness,
         roughness: 1.0,
         metalness: 0.0,
-        clearcoat: 0.34,
-        clearcoatRoughness: 0.26,
-        envMapIntensity: 0.24,
+        clearcoat: 0.10,
+        clearcoatRoughness: 0.34,
+        envMapIntensity: 0.16,
       })
     )
     const mozzPlacements: { x: number; z: number; sx: number; sz: number; rot: number; y: number; v: number }[] = [
-      { x: 0.02, z: -0.02, sx: 1.22, sz: 1.06, rot: 0.3, y: 0.19, v: 0 },
-      { x: 0.96, z: 0.16, sx: 1.05, sz: 0.86, rot: 1.2, y: 0.186, v: 1 },
-      { x: 0.62, z: -0.84, sx: 0.96, sz: 1.12, rot: 2.1, y: 0.188, v: 2 },
-      { x: -0.52, z: -0.96, sx: 1.14, sz: 0.92, rot: 0.8, y: 0.186, v: 1 },
-      { x: -1.14, z: -0.10, sx: 0.96, sz: 1.04, rot: 2.7, y: 0.184, v: 0 },
-      { x: -0.78, z: 0.84, sx: 1.08, sz: 0.96, rot: 1.7, y: 0.188, v: 2 },
-      { x: 0.26, z: 1.12, sx: 1.02, sz: 0.86, rot: 0.5, y: 0.186, v: 0 },
-      { x: 1.20, z: 0.72, sx: 0.80, sz: 0.84, rot: 2.4, y: 0.182, v: 2 },
-      { x: -0.26, z: 0.54, sx: 0.76, sz: 0.80, rot: 1.1, y: 0.192, v: 1 },
-      { x: 0.42, z: -0.34, sx: 0.74, sz: 0.68, rot: 1.9, y: 0.190, v: 0 },
-      { x: -0.82, z: -0.48, sx: 0.70, sz: 0.76, rot: 0.2, y: 0.185, v: 2 },
+      { x: 0.06, z: -0.04, sx: 1.06, sz: 0.94, rot: 0.4, y: 0.168, v: 0 },
+      { x: 0.94, z: 0.24, sx: 0.92, sz: 0.88, rot: 1.5, y: 0.164, v: 1 },
+      { x: 0.56, z: -0.84, sx: 0.90, sz: 1.02, rot: 2.3, y: 0.165, v: 2 },
+      { x: -0.58, z: -0.90, sx: 0.98, sz: 0.86, rot: 0.9, y: 0.164, v: 1 },
+      { x: -1.04, z: -0.04, sx: 0.90, sz: 0.94, rot: 2.8, y: 0.163, v: 0 },
+      { x: -0.72, z: 0.82, sx: 0.94, sz: 0.88, rot: 1.8, y: 0.165, v: 2 },
+      { x: 0.24, z: 1.02, sx: 0.92, sz: 0.84, rot: 0.6, y: 0.164, v: 0 },
+      { x: 1.04, z: 0.72, sx: 0.78, sz: 0.82, rot: 2.5, y: 0.162, v: 3 },
+      { x: -0.24, z: 0.46, sx: 0.76, sz: 0.78, rot: 1.1, y: 0.168, v: 3 },
+      { x: 0.46, z: -0.34, sx: 0.70, sz: 0.68, rot: 1.9, y: 0.166, v: 3 },
     ]
-    mozzPlacements.forEach((m) => {
-      const piece = new THREE.Mesh(mozzGeos[m.v], mozzMat)
+    mozzPlacements.forEach((m, idx) => {
+      const mat = idx % 3 === 0 ? mozzMat : trackMat(mozzMat.clone())
+      if (idx % 3 === 1) {
+        _color.setHex(0xf2e6ce)
+        mat.color.copy(_color)
+      } else if (idx % 3 === 2) {
+        _color.setHex(0xdec9a4)
+        mat.color.copy(_color)
+      }
+      const piece = new THREE.Mesh(mozzGeos[m.v], mat)
       piece.position.set(m.x, m.y, m.z)
       piece.rotation.y = m.rot
       piece.scale.set(m.sx, 1, m.sz)
@@ -546,36 +619,40 @@ export default function Pizza3DScene({
     })
     rootGroup.add(cheeseGroup)
 
-    // 4. REAL ALPHA-CUTOUT ITALIAN SWEET BASIL LEAVES
+    // 4. FRESH SWEET BASIL LEAVES (straightened real photo cutout + vein normalMap + deep natural waxy leaf)
     const basilGroup = new THREE.Group()
-    const basilGeo = trackGeo(buildBasilCardGeometry())
+    const basilGeos = [
+      trackGeo(buildBasilCardGeometry(0)),
+      trackGeo(buildBasilCardGeometry(1)),
+      trackGeo(buildBasilCardGeometry(2)),
+    ]
     const basilMat = trackMat(
       new THREE.MeshPhysicalMaterial({
         map: textures.basilMap,
         normalMap: textures.basilNormal,
-        normalScale: new THREE.Vector2(0.95, 0.95),
-        alphaTest: 0.42,
-        roughness: 0.30,
+        normalScale: new THREE.Vector2(1.18, 1.18),
+        roughnessMap: textures.basilRoughness,
+        roughness: 1.0,
         metalness: 0.0,
-        clearcoat: 0.44,
-        clearcoatRoughness: 0.24,
-        envMapIntensity: 0.24,
+        alphaTest: 0.42,
+        clearcoat: 0.08,
+        clearcoatRoughness: 0.36,
+        envMapIntensity: 0.14,
         side: THREE.DoubleSide,
       })
     )
-    const basilPlacements: { x: number; z: number; rx: number; ry: number; rz: number; s: number; y: number }[] = [
-      { x: 0.10, z: 0.06, rx: 0.14, ry: 0.4, rz: -0.08, s: 1.12, y: 0.30 },
-      { x: 0.92, z: -0.46, rx: -0.14, ry: 1.9, rz: 0.18, s: 0.94, y: 0.295 },
-      { x: -0.78, z: -0.58, rx: 0.16, ry: 2.8, rz: -0.14, s: 0.98, y: 0.298 },
-      { x: -0.92, z: 0.54, rx: -0.14, ry: -1.1, rz: 0.14, s: 0.90, y: 0.294 },
-      { x: 0.66, z: 0.80, rx: 0.12, ry: -0.4, rz: 0.15, s: 0.95, y: 0.296 },
-      { x: -0.14, z: -1.16, rx: -0.12, ry: 0.9, rz: -0.16, s: 0.88, y: 0.292 },
-      { x: 0.08, z: 1.04, rx: 0.18, ry: 2.2, rz: 0.12, s: 0.90, y: 0.296 },
-      { x: 0.48, z: -0.16, rx: 0.10, ry: -2.4, rz: -0.12, s: 0.82, y: 0.302 },
+    const basilPlacements: { x: number; z: number; rx: number; ry: number; rz: number; s: number; y: number; v: number }[] = [
+      { x: 0.08, z: 0.04, rx: 0.14, ry: 0.35, rz: -0.06, s: 1.08, y: 0.232, v: 0 },
+      { x: 0.86, z: -0.42, rx: -0.10, ry: 1.85, rz: 0.14, s: 0.90, y: 0.228, v: 1 },
+      { x: -0.74, z: -0.52, rx: 0.14, ry: 2.75, rz: -0.10, s: 0.94, y: 0.230, v: 2 },
+      { x: -0.86, z: 0.50, rx: -0.12, ry: -1.15, rz: 0.10, s: 0.86, y: 0.226, v: 1 },
+      { x: 0.62, z: 0.74, rx: 0.10, ry: -0.42, rz: 0.12, s: 0.90, y: 0.229, v: 2 },
+      { x: -0.12, z: -1.04, rx: -0.10, ry: 0.92, rz: -0.12, s: 0.84, y: 0.226, v: 0 },
+      { x: 0.10, z: 0.94, rx: 0.14, ry: 2.18, rz: 0.10, s: 0.86, y: 0.228, v: 1 },
     ]
     const basilMeshes: THREE.Mesh[] = []
     basilPlacements.forEach((b) => {
-      const leaf = new THREE.Mesh(basilGeo, basilMat)
+      const leaf = new THREE.Mesh(basilGeos[b.v], basilMat)
       leaf.position.set(b.x, b.y, b.z)
       leaf.rotation.set(b.rx, b.ry, b.rz)
       leaf.scale.setScalar(b.s)
@@ -586,36 +663,11 @@ export default function Pizza3DScene({
     })
     rootGroup.add(basilGroup)
 
-    // 5. INSTANCED WOOD-FIRE EMBERS (52 glowing oak sparks rising through the open layers)
-    const EMBER_COUNT = 52
-    const emberGeo = trackGeo(new THREE.OctahedronGeometry(0.052, 0))
-    const emberMat = trackMat(
-      new THREE.MeshBasicMaterial({
-        color: 0xffd28a,
-        transparent: true,
-        opacity: 0.9,
-      })
-    )
-    const embers = new THREE.InstancedMesh(emberGeo, emberMat, EMBER_COUNT)
-    embers.frustumCulled = false
-    const emberData = Array.from({ length: EMBER_COUNT }, (_, i) => {
-      const angle = (i / EMBER_COUNT) * Math.PI * 2 * 3.1
-      const radius = 2.05 + ((i * 37) % 100) / 100 * 1.95
-      const baseY = -1.9 + ((i * 53) % 100) / 100 * 4.4
-      const speed = 0.24 + ((i * 29) % 100) / 100 * 0.48
-      const scale = 0.45 + ((i * 41) % 100) / 100 * 1.2
-      _color.setHex(i % 3 === 0 ? 0xff7b1a : i % 3 === 1 ? 0xffc857 : 0xffe8b3)
-      embers.setColorAt(i, _color)
-      return { angle, radius, baseY, speed, scale }
-    })
-    if (embers.instanceColor) embers.instanceColor.needsUpdate = true
-    stageOffsetGroup.add(embers)
-
     if (!isSoftwareGl) {
       renderer.compile(scene, camera)
     }
 
-    // Subtle pointer tilt parallax
+    // Gentle pointer parallax
     let pointerX = 0
     let pointerY = 0
     let curPointerX = 0
@@ -633,7 +685,7 @@ export default function Pizza3DScene({
     window.addEventListener("pointermove", onPointerMove, { passive: true })
     mount.addEventListener("pointerleave", onPointerLeave)
 
-    // rAF-deferred ResizeObserver with setSize(..., false) to prevent observer loop warnings
+    // rAF-deferred ResizeObserver with setSize(..., false)
     let lastW = width
     let lastH = height
     let lastDpr = renderer.getPixelRatio()
@@ -664,10 +716,9 @@ export default function Pizza3DScene({
     let sY = 0
     let cY = 0
     let bY = 0
-    let curPolar = 0.42
+    let curPolar = 0.44
     let curRadius = 7.4
     let curLookY = 0
-    let curEmber = 0.10
     let curScrollSpin = 0
     let idleSpin = 0
     let elapsed = 0
@@ -686,20 +737,17 @@ export default function Pizza3DScene({
       bY = THREE.MathUtils.damp(bY, target.basilY, lambda, dt)
       curPolar = THREE.MathUtils.damp(curPolar, target.polar, 7.2, dt)
       curLookY = THREE.MathUtils.damp(curLookY, target.lookY, 7.2, dt)
-      curEmber = THREE.MathUtils.damp(curEmber, target.emberBoost, 6.0, dt)
 
-      // Continuous scroll-coupled rotation + gentle alive spin all the way through Our Craft
       const desiredScrollSpin = reducedMotion ? 0 : p * Math.PI * 2.4
       curScrollSpin = THREE.MathUtils.damp(curScrollSpin, desiredScrollSpin, 7.0, dt)
       if (!reducedMotion) {
         idleSpin += dt * target.spinSpeed
       }
 
-      // Aspect-aware camera distance guaranteeing zero right-edge clipping even shifted further right
       const aspect = Math.max(0.5, lastW / Math.max(1, lastH))
       const isDesktopSplit = lastW >= 1024
-      const fitWidthUnits = isDesktopSplit ? 11.4 : 6.0
-      const fitHeightUnits = 5.8
+      const fitWidthUnits = isDesktopSplit ? 10.6 : 6.0
+      const fitHeightUnits = 5.9
       const minDistW = fitWidthUnits / (2 * TAN_HALF_FOV * aspect)
       const minDistH = fitHeightUnits / (2 * TAN_HALF_FOV)
       const desiredRadius = Math.max(target.radius, minDistW, minDistH)
@@ -716,49 +764,32 @@ export default function Pizza3DScene({
       shadowPlane.position.y = dY - 0.56
       shadowMat.opacity = THREE.MathUtils.clamp(0.62 - Math.abs(dY) * 0.14, 0.24, 0.64)
 
-      rootGroup.rotation.y = curScrollSpin + idleSpin + curPointerX * 0.20
-      rootGroup.rotation.x = curPointerY * 0.08
+      rootGroup.rotation.y = curScrollSpin + idleSpin + curPointerX * 0.18
+      rootGroup.rotation.x = curPointerY * 0.07
 
       basilMeshes.forEach((leaf, idx) => {
         const base = basilPlacements[idx]
         const wave = reducedMotion
           ? 0
-          : Math.sin(elapsed * 1.45 + idx * 0.9) * 0.055 * Math.min(1, Math.max(0, bY))
+          : Math.sin(elapsed * 1.35 + idx * 0.9) * 0.04 * Math.min(1, Math.max(0, bY))
         leaf.rotation.x = base.rx + wave
-        leaf.position.y = base.y + wave * 0.5
+        leaf.position.y = base.y + wave * 0.4
       })
 
-      emberMat.opacity = THREE.MathUtils.clamp(0.24 + curEmber * 0.72, 0, 0.96)
-      for (let i = 0; i < EMBER_COUNT; i++) {
-        const ed = emberData[i]
-        const drift = reducedMotion ? 0 : elapsed * ed.speed
-        const ang = ed.angle + drift * 0.35
-        const yLoop = ((ed.baseY + drift * 0.85 + 1.9) % 4.4) - 1.9
-        const radial = ed.radius + Math.sin(elapsed * 1.1 + i) * 0.14
-        _pos.set(Math.cos(ang) * radial, yLoop, Math.sin(ang) * radial)
-        _euler.set(elapsed + i, elapsed * 1.3 + i, 0)
-        _quat.setFromEuler(_euler)
-        const s = ed.scale * (0.45 + curEmber * 0.9) * (0.7 + 0.3 * Math.sin(elapsed * 4 + i))
-        _scale.set(s, s, s)
-        _mat4.compose(_pos, _quat, _scale)
-        embers.setMatrixAt(i, _mat4)
-      }
-      embers.instanceMatrix.needsUpdate = true
-
-      // Position the 3D pizza slightly further to the right on desktop with guaranteed margin
+      // Camera stays centered at x=0; shift ONLY the pizza stage cleanly right (~72% from left on desktop)
       const visibleHalfW = curRadius * TAN_HALF_FOV * aspect
-      const offsetX = isDesktopSplit ? Math.min(3.15, visibleHalfW * 0.50) : 0
-      stageOffsetGroup.position.set(offsetX, 0, 0)
+      const offsetX = isDesktopSplit ? Math.min(visibleHalfW * 0.44, visibleHalfW - 2.65) : 0
+      stageOffsetGroup.position.set(Math.max(0, offsetX), 0, 0)
 
-      const azim = Math.sin(elapsed * 0.18) * (reducedMotion ? 0 : 0.10)
+      const azim = Math.sin(elapsed * 0.16) * (reducedMotion ? 0 : 0.07)
       const sinP = Math.sin(curPolar)
       const cosP = Math.cos(curPolar)
       camera.position.set(
-        offsetX + Math.sin(azim) * sinP * curRadius,
+        Math.sin(azim) * sinP * curRadius,
         cosP * curRadius + curLookY,
         Math.cos(azim) * sinP * curRadius
       )
-      camera.lookAt(offsetX, curLookY, 0)
+      camera.lookAt(0, curLookY, 0)
     }
 
     function afterDraw(cb: () => void) {
