@@ -1,0 +1,80 @@
+"use client"
+
+import RotatingFlavorSlider, { type FlavorSlide } from "@/components/ui/rotating-flavor-slider"
+
+const slides: FlavorSlide[] = [
+  {
+    name: "MARGHERITA",
+    kicker: "The Italian original.",
+    title: "Classic Margherita",
+    description: "Bright San Marzano tomato, soft fior di latte and torn basil on a blistered wood-fired crust. Simple, and impossible to beat.",
+    alt: "Authentic wood-fired Neapolitan Margherita pizza, seen directly from above",
+    color: "#d10824",
+    glow: "#ff2d46",
+    image: "/src/assets/images/pizza_margherita_topdown_1797847361751.jpg",
+    cropScale: 1.15,
+    price: 18,
+    garnish: "basil",
+    toppings: ["San Marzano DOP", "Fior di Latte", "Fresh Basil", "Sicilian Olive Oil"],
+  },
+  {
+    name: "DIAVOLA",
+    kicker: "Heat from Calabria.",
+    title: "Spicy Diavola",
+    description: "Crisp-edged Calabrian salami, fresh Fresno chilies and glossy chili oil over molten mozzarella and charred sourdough.",
+    alt: "Authentic wood-fired Neapolitan Diavola pizza with Calabrian salami and chilies, seen from above",
+    color: "#b81400",
+    glow: "#ff4800",
+    image: "/src/assets/images/pizza_diavola_topdown_1797847363538.jpg",
+    cropScale: 1.16,
+    price: 22,
+    garnish: "chili",
+    toppings: ["Calabrian Salami", "Fresno Chilies", "Chili Infused Oil", "Fior di Latte"],
+  },
+  {
+    name: "PESTO",
+    kicker: "Fresh from Genoa.",
+    title: "Pesto Genovese",
+    description: "Velvety emerald basil pesto swirled with ricotta clouds, blistered cherry tomatoes, toasted pine nuts and shaved Parmigiano.",
+    alt: "Authentic wood-fired Neapolitan Pesto Genovese pizza with pine nuts and cherry tomatoes, seen from above",
+    color: "#0a6b31",
+    glow: "#25c45d",
+    image: "/src/assets/images/pizza_pesto_topdown_1797847363232.jpg",
+    cropScale: 1.14,
+    price: 21,
+    garnish: "pesto",
+    toppings: ["Basil Pesto", "Whipped Ricotta", "Toasted Pine Nuts", "Aged Parmigiano"],
+  },
+  {
+    name: "TRUFFLE",
+    kicker: "Autumn in Piedmont.",
+    title: "Truffle Bianco",
+    description: "Roasted wild cremini and oyster mushrooms draped in black truffle cream, fresh thyme and delicate shaved truffle ribbons.",
+    alt: "Authentic wood-fired Neapolitan Truffle Bianco pizza with wild mushrooms and shaved truffle, seen from above",
+    color: "#3b220d",
+    glow: "#c47d1e",
+    image: "/src/assets/images/pizza_truffle_topdown_1797847363633.jpg",
+    cropScale: 1.16,
+    price: 25,
+    garnish: "truffle",
+    toppings: ["Black Truffle", "Wild Mushrooms", "Thyme Leaves", "Pecorino Romano"],
+  },
+  {
+    name: "MARINARA",
+    kicker: "Born in Naples, 1734.",
+    title: "Neapolitan Marinara",
+    description: "Pure volcanic tomato, golden roasted garlic slivers, wild Sicilian oregano and confit cherry tomatoes finished with green capers.",
+    alt: "Authentic wood-fired Neapolitan Marinara pizza with garlic slivers and oregano, seen from above",
+    color: "#c93b00",
+    glow: "#ff7a18",
+    image: "/src/assets/images/pizza_marinara_topdown_1797847363928.jpg",
+    cropScale: 1.15,
+    price: 16,
+    garnish: "garlic",
+    toppings: ["Crushed Tomato", "Roasted Garlic", "Sicilian Oregano", "Confit Cherry"],
+  },
+]
+
+export default function Demo() {
+  return <RotatingFlavorSlider brand="NAPOLI FUOCO" slides={slides} />
+}

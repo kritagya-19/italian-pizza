@@ -1,0 +1,6 @@
+{
+  "name": "Rotating Flavor Slider",
+  "description": "A scroll-driven rotating bakery showcase with curved flavour navigation, colour-blending backgrounds, and animated corner garnishes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
