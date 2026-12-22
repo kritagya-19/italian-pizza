@@ -389,7 +389,7 @@ export default function Pizza3DScene({
 
     renderer.outputColorSpace = THREE.SRGBColorSpace
     renderer.toneMapping = THREE.ACESFilmicToneMapping
-    renderer.toneMappingExposure = 0.84
+    renderer.toneMappingExposure = 0.78
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2))
     renderer.shadowMap.enabled = !isSoftwareGl
     renderer.shadowMap.type = THREE.PCFSoftShadowMap
@@ -424,11 +424,11 @@ export default function Pizza3DScene({
     camera.position.set(0, 6.2, 2.2)
     camera.lookAt(0, 0, 0)
 
-    // Rich Moody Pizzeria Food-Photography Rig (warm raking side key, crisp shadow depth, zero white wash)
-    const hemi = new THREE.HemisphereLight(0xe2d6c6, 0x260205, 0.26)
+    // Clean Natural Food-Photography Rig (balanced daylight key — true wheat dough, red sauce, creamy cheese)
+    const hemi = new THREE.HemisphereLight(0xf5f0e8, 0x2a0408, 0.24)
     scene.add(hemi)
 
-    const keyLight = new THREE.DirectionalLight(0xffd8a8, 1.95)
+    const keyLight = new THREE.DirectionalLight(0xfff3e2, 1.56)
     keyLight.position.set(5.2, 5.4, 3.6)
     keyLight.castShadow = !isSoftwareGl
     keyLight.shadow.mapSize.set(isSoftwareGl ? 512 : 2048, isSoftwareGl ? 512 : 2048)
@@ -443,11 +443,11 @@ export default function Pizza3DScene({
     keyLight.shadow.normalBias = 0.02
     scene.add(keyLight)
 
-    const rimLight = new THREE.DirectionalLight(0xf5ae6e, 0.78)
+    const rimLight = new THREE.DirectionalLight(0xffdfbe, 0.56)
     rimLight.position.set(-4.4, 3.6, -4.8)
     scene.add(rimLight)
 
-    const fillLight = new THREE.DirectionalLight(0xf0dcd0, 0.20)
+    const fillLight = new THREE.DirectionalLight(0xf4ece6, 0.16)
     fillLight.position.set(-4.6, 2.0, 4.4)
     scene.add(fillLight)
 
@@ -490,18 +490,18 @@ export default function Pizza3DScene({
     shadowPlane.position.y = -0.56
     rootGroup.add(shadowPlane)
 
-    // 1. WOOD-FIRED ARTISAN DOUGH & CORNICIONE (polar photo strip + Sobel normal + matte/crisp roughnessMap)
+    // 1. WOOD-FIRED ARTISAN DOUGH & CORNICIONE (polar photo strip + Sobel normal + crisp matte roughnessMap)
     const doughGroup = new THREE.Group()
     const doughGeo = trackGeo(buildDoughGeometry())
     const doughMat = trackMat(
       new THREE.MeshStandardMaterial({
         map: textures.doughMap,
         normalMap: textures.doughNormal,
-        normalScale: new THREE.Vector2(1.35, 1.35),
+        normalScale: new THREE.Vector2(1.4, 1.4),
         roughnessMap: textures.doughRoughness,
         roughness: 1.0,
         metalness: 0.0,
-        envMapIntensity: 0.08,
+        envMapIntensity: 0.04,
       })
     )
     const doughMesh = new THREE.Mesh(doughGeo, doughMat)
@@ -510,20 +510,18 @@ export default function Pizza3DScene({
     doughGroup.add(doughMesh)
     rootGroup.add(doughGroup)
 
-    // 2. CRUSHED SAN MARZANO DOP SAUCE (de-glared photo + Sobel normal + subtle wet oil roughnessMap)
+    // 2. CRUSHED SAN MARZANO DOP SAUCE (deep ruby-brick pulp, veil-free wet roughnessMap)
     const sauceGroup = new THREE.Group()
     const sauceGeo = trackGeo(buildSauceGeometry())
     const sauceMat = trackMat(
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         map: textures.sauceMap,
         normalMap: textures.sauceNormal,
-        normalScale: new THREE.Vector2(1.25, 1.25),
+        normalScale: new THREE.Vector2(1.3, 1.3),
         roughnessMap: textures.sauceRoughness,
         roughness: 1.0,
         metalness: 0.0,
-        clearcoat: 0.14,
-        clearcoatRoughness: 0.28,
-        envMapIntensity: 0.18,
+        envMapIntensity: 0.10,
       })
     )
     const sauceMesh = new THREE.Mesh(sauceGeo, sauceMat)
@@ -532,19 +530,19 @@ export default function Pizza3DScene({
     sauceMesh.receiveShadow = !isSoftwareGl
     sauceGroup.add(sauceMesh)
 
-    // Ultra-thin organic extra-virgin olive oil sheen puddles (NOT yellow spheres!)
-    const oilGeo = trackGeo(new THREE.PlaneGeometry(0.46, 0.46))
+    // Subtle organic extra-virgin olive oil sheen puddles (zero bright white box reflections)
+    const oilGeo = trackGeo(new THREE.PlaneGeometry(0.42, 0.42))
     const oilMat = trackMat(
       new THREE.MeshPhysicalMaterial({
-        color: 0x99700e,
+        color: 0x8f660a,
         alphaMap: textures.oilAlpha,
         transparent: true,
-        opacity: 0.34,
-        roughness: 0.10,
+        opacity: 0.24,
+        roughness: 0.16,
         metalness: 0.0,
-        clearcoat: 0.75,
-        clearcoatRoughness: 0.12,
-        envMapIntensity: 0.55,
+        clearcoat: 0.25,
+        clearcoatRoughness: 0.22,
+        envMapIntensity: 0.24,
         depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: -1,
@@ -567,7 +565,7 @@ export default function Pizza3DScene({
     })
     rootGroup.add(sauceGroup)
 
-    // 3. MELTED FIOR DI LATTE MOZZARELLA POOLS (4 organic flat shapes, warm rich dairy ivory — zero white veil)
+    // 3. MELTED FIOR DI LATTE MOZZARELLA POOLS (warm creamy ivory, zero white clearcoat haze)
     const cheeseGroup = new THREE.Group()
     const mozzGeos = [
       trackGeo(buildMozzarellaPool(0)),
@@ -576,16 +574,14 @@ export default function Pizza3DScene({
       trackGeo(buildMozzarellaPool(3)),
     ]
     const mozzMat = trackMat(
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         map: textures.cheeseMap,
         normalMap: textures.cheeseNormal,
-        normalScale: new THREE.Vector2(1.05, 1.05),
+        normalScale: new THREE.Vector2(1.12, 1.12),
         roughnessMap: textures.cheeseRoughness,
         roughness: 1.0,
         metalness: 0.0,
-        clearcoat: 0.10,
-        clearcoatRoughness: 0.34,
-        envMapIntensity: 0.16,
+        envMapIntensity: 0.08,
       })
     )
     const mozzPlacements: { x: number; z: number; sx: number; sz: number; rot: number; y: number; v: number }[] = [
@@ -602,11 +598,14 @@ export default function Pizza3DScene({
     ]
     mozzPlacements.forEach((m, idx) => {
       const mat = idx % 3 === 0 ? mozzMat : trackMat(mozzMat.clone())
-      if (idx % 3 === 1) {
-        _color.setHex(0xf2e6ce)
+      if (idx % 3 === 0) {
+        _color.setHex(0xe8d8bc)
         mat.color.copy(_color)
-      } else if (idx % 3 === 2) {
-        _color.setHex(0xdec9a4)
+      } else if (idx % 3 === 1) {
+        _color.setHex(0xf0e1c4)
+        mat.color.copy(_color)
+      } else {
+        _color.setHex(0xd4ba8e)
         mat.color.copy(_color)
       }
       const piece = new THREE.Mesh(mozzGeos[m.v], mat)
@@ -619,7 +618,7 @@ export default function Pizza3DScene({
     })
     rootGroup.add(cheeseGroup)
 
-    // 4. FRESH SWEET BASIL LEAVES (straightened real photo cutout + vein normalMap + deep natural waxy leaf)
+    // 4. FRESH SWEET BASIL LEAVES (deep lush garden-emerald cutout + vein normalMap, zero white haze)
     const basilGroup = new THREE.Group()
     const basilGeos = [
       trackGeo(buildBasilCardGeometry(0)),
@@ -627,17 +626,15 @@ export default function Pizza3DScene({
       trackGeo(buildBasilCardGeometry(2)),
     ]
     const basilMat = trackMat(
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         map: textures.basilMap,
         normalMap: textures.basilNormal,
-        normalScale: new THREE.Vector2(1.18, 1.18),
+        normalScale: new THREE.Vector2(1.22, 1.22),
         roughnessMap: textures.basilRoughness,
         roughness: 1.0,
         metalness: 0.0,
         alphaTest: 0.42,
-        clearcoat: 0.08,
-        clearcoatRoughness: 0.36,
-        envMapIntensity: 0.14,
+        envMapIntensity: 0.06,
         side: THREE.DoubleSide,
       })
     )

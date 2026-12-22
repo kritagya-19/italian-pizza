@@ -145,10 +145,10 @@ export function createPizzaTextures(maxAnisotropy: number): PizzaTextureSet {
   {
     const ctx = doughMapC.getContext("2d")!
     const g = ctx.createLinearGradient(0, 512, 0, 0)
-    g.addColorStop(0.0, "#7c4e28")
-    g.addColorStop(0.45, "#c29258")
-    g.addColorStop(0.75, "#b38148")
-    g.addColorStop(1.0, "#bf9058")
+    g.addColorStop(0.0, "#b89f7e")
+    g.addColorStop(0.45, "#e2d0b2")
+    g.addColorStop(0.75, "#d4be9b")
+    g.addColorStop(1.0, "#dbc7a8")
     ctx.fillStyle = g
     ctx.fillRect(0, 0, 1024, 512)
     const rCtx = doughRoughC.getContext("2d")!
@@ -343,14 +343,13 @@ function buildPolarDoughFromPhoto(img: HTMLImageElement, textures: PizzaTextureS
     let warmToast = 1.0
 
     if (v < 0.36) {
-      // Bottom underside -> lower outer puffed wall (warm oven-stone baked tones)
+      // Bottom underside -> lower outer puffed wall (warm softly baked crust base)
       const t = v / 0.36
       sampleR = rOuterRim * (0.93 + 0.055 * t)
-      // Blend toward underside warm stone-baked brown near bottom center
-      shade = 0.58 + 0.42 * smoothstep(0.0, 0.95, t)
-      warmToast = 1.0 + (1 - t) * 0.14
+      shade = 0.72 + 0.28 * smoothstep(0.0, 0.95, t)
+      warmToast = 1.0 + (1 - t) * 0.02
     } else if (v < 0.72) {
-      // Outer rim wall -> rounded leopard-spotted cornicione crown -> inner lip
+      // Outer rim wall -> rounded cornicione crown -> inner lip
       const t = (v - 0.36) / 0.36
       sampleR = rOuterRim + (rInnerWell - rOuterRim) * t
       shade = 0.98 + Math.sin(t * Math.PI) * 0.04
@@ -358,21 +357,57 @@ function buildPolarDoughFromPhoto(img: HTMLImageElement, textures: PizzaTextureS
       // Inner baked floor under sauce (visible when layers explode!)
       const t = (v - 0.72) / 0.28
       sampleR = rInnerWell + (rCenter - rInnerWell) * t
-      shade = 0.90 + 0.08 * (1 - t)
+      shade = 0.94 + 0.04 * (1 - t)
     }
 
     const fx = cx + Math.cos(ang) * sampleR
     const fy = cy + Math.sin(ang) * sampleR
     let [r, g, b] = sampleRgb(fx, fy)
 
-    // Deepen baked wood-fired contrast & golden warmth (zero additive milky lift)
-    r = Math.pow(clamp01(r / 255), 1.18) * 238
-    g = Math.pow(clamp01(g / 255), 1.24) * 214
-    b = Math.pow(clamp01(b / 255), 1.32) * 182
+    // Keep authentic subtle dough color warmth (only tiny 12% soften — never grey muddy putty!)
+    const rawLuma = 0.299 * r + 0.587 * g + 0.114 * b
+    r = r * 0.88 + rawLuma * 0.12
+    g = g * 0.88 + rawLuma * 0.12
+    b = b * 0.88 + rawLuma * 0.12
+
+    // Keep only a few sparse natural toasted spots around the cornicione (remove heavy burnt patches)
+    const luma = rawLuma / 255
+    const spotPattern =
+      Math.sin(ang * 3 + 0.9) * Math.cos(ang * 2 - 0.4) * 0.5 +
+      Math.sin((v - 0.52) * 14 + ang * 5) * 0.5
+    const keepNaturalSpot =
+      smoothstep(0.48, 0.82, spotPattern) *
+      smoothstep(0.32, 0.46, v) *
+      smoothstep(0.76, 0.60, v)
+
+    // Smoothly heal dark burned spots toward clean pale biscuit-wheat baked dough
+    const burnMask = smoothstep(0.50, 0.18, luma)
+    const healStrength = burnMask * (1 - keepNaturalSpot * 0.68)
+    if (healStrength > 0) {
+      const targetR = 224 - (1 - v) * 12
+      const targetG = 203 - (1 - v) * 13
+      const targetB = 171 - (1 - v) * 14
+      r = r * (1 - healStrength * 0.90) + targetR * (healStrength * 0.90)
+      g = g * (1 - healStrength * 0.90) + targetG * (healStrength * 0.90)
+      b = b * (1 - healStrength * 0.90) + targetB * (healStrength * 0.90)
+    }
+
+    // Sparse kept spots stay appetizing warm caramel-brown (not harsh black char or grey ash)
+    if (keepNaturalSpot > 0 && burnMask > 0) {
+      const soften = burnMask * 0.44
+      r = r + (116 - r) * soften
+      g = g + (78 - g) * soften
+      b = b + (46 - b) * soften
+    }
+
+    // Clean light-biscuit Neapolitan Tipo 00 baked crust balance
+    r = Math.pow(clamp01(r / 255), 1.00) * 234
+    g = Math.pow(clamp01(g / 255), 1.03) * 218
+    b = Math.pow(clamp01(b / 255), 1.06) * 190
 
     r = Math.min(234, r * shade * warmToast)
-    g = Math.min(210, g * shade * (warmToast * 0.94 + 0.06))
-    b = Math.min(176, b * shade * (warmToast * 0.86 + 0.14))
+    g = Math.min(218, g * shade * warmToast)
+    b = Math.min(190, b * shade * warmToast)
 
     return [r, g, b]
   }
@@ -464,25 +499,25 @@ function buildSauceFromPhoto(img: HTMLImageElement, textures: PizzaTextureSet) {
 
       // Detect baked-in white studio highlight glare on the wet sauce photo
       const whiteness = Math.min(g, b)
-      const glare = isSeed || isHerb ? 0 : smoothstep(0.30, 0.72, whiteness) * smoothstep(0.45, 0.85, luma)
+      const glare = isSeed || isHerb ? 0 : smoothstep(0.22, 0.56, whiteness) * smoothstep(0.36, 0.76, luma)
 
-      // Replace white baked glare with rich deep San Marzano tomato pulp
+      // Replace white baked glare with fresh natural San Marzano tomato pulp (not dark maroon)
       if (glare > 0) {
-        r = r * (1 - glare * 0.88) + 0.56 * (glare * 0.88)
-        g = g * (1 - glare * 0.94) + 0.07 * (glare * 0.94)
-        b = b * (1 - glare * 0.94) + 0.04 * (glare * 0.94)
+        r = r * (1 - glare * 0.90) + 0.78 * (glare * 0.90)
+        g = g * (1 - glare * 0.94) + 0.16 * (glare * 0.94)
+        b = b * (1 - glare * 0.94) + 0.10 * (glare * 0.94)
       }
 
-      // Deep cooked ruby-brick tomato richness so sauce never washes pale pink
+      // Authentic fresh bright-rich San Marzano tomato red (original, appetizing, never dark or pale pink)
       if (!isSeed && !isHerb) {
-        r = Math.pow(clamp01(r), 1.14) * 0.90
-        g = Math.pow(clamp01(g), 1.28) * 0.78
-        b = Math.pow(clamp01(b), 1.36) * 0.66
+        r = Math.pow(clamp01(r), 0.94) * 1.04
+        g = Math.pow(clamp01(g), 1.08) * 0.92
+        b = Math.pow(clamp01(b), 1.14) * 0.82
       }
 
-      // Soft ladle-edge deepening near rim of disc
+      // Very gentle ladle-edge shading so outer rim stays vibrant tomato red
       const dist = Math.hypot(x - cx, y - cy) / maxR
-      const rimAO = 1 - smoothstep(0.76, 1.0, dist) * 0.36
+      const rimAO = 1 - smoothstep(0.80, 1.0, dist) * 0.14
       r *= rimAO
       g *= rimAO
       b *= rimAO
@@ -550,10 +585,10 @@ function buildCheeseFromPhoto(img: HTMLImageElement, textures: PizzaTextureSet) 
       const luma = 0.299 * r + 0.587 * g + 0.114 * b
       const isBlister = r - b > 0.26 && g < 0.72
 
-      // Deepen creamy melted mozzarella depth (zero chalky white lift)
-      r = Math.pow(clamp01(r), 1.14) * 0.88
-      g = Math.pow(clamp01(g), 1.18) * 0.82
-      b = Math.pow(clamp01(b), 1.26) * 0.72
+      // Warm oven-baked creamy fior di latte (eliminates stark paper-white blobs)
+      r = Math.pow(clamp01(r), 1.24) * 0.78
+      g = Math.pow(clamp01(g), 1.28) * 0.71
+      b = Math.pow(clamp01(b), 1.40) * 0.58
 
       d[i] = Math.round(clamp01(r) * 255)
       d[i + 1] = Math.round(clamp01(g) * 255)
@@ -598,15 +633,15 @@ function buildBasilFromPhoto(img: HTMLImageElement, textures: PizzaTextureSet) {
   outCtx.translate(s * 0.5, s * 0.5)
   // Align stem (bottom-left) -> bottom-center, tip (top-right) -> top-center
   outCtx.rotate(-0.82)
-  outCtx.filter = "saturate(1.06) brightness(0.74) contrast(1.18)"
+  outCtx.filter = "saturate(1.18) brightness(0.66) contrast(1.24)"
   const drawW = s * 0.88
   const drawH = drawW * (img.naturalHeight / Math.max(1, img.naturalWidth))
   outCtx.drawImage(img, -drawW * 0.5, -drawH * 0.5, drawW, drawH)
   outCtx.filter = "none"
 
-  // Subtle deep garden-emerald depth strictly inside alpha mask
+  // Deep garden-emerald richness strictly inside alpha mask
   outCtx.globalCompositeOperation = "source-atop"
-  outCtx.fillStyle = "rgba(18, 48, 14, 0.20)"
+  outCtx.fillStyle = "rgba(14, 42, 10, 0.24)"
   outCtx.fillRect(-s, -s, s * 2, s * 2)
   outCtx.globalCompositeOperation = "source-over"
   outCtx.restore()
