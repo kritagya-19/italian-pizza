@@ -469,18 +469,17 @@ export default function RotatingFlavorSlider({
           changed.current?.(now)
         }
       } else {
-        // ACT 2: Margherita returns -> hero exits -> full-screen zoom -> direct 3D depth dive into Three.js Our Craft
+        // ACT 2: Margherita returns -> hero exits -> full-screen zoom holds steady into 3D Our Craft
         const u = clamp((t - slideEnd) / Math.max(0.0001, 1 - slideEnd), 0, 1)
-        const ret = smoothstep(0, 0.24, u)
+        const ret = smoothstep(0, 0.26, u)
         const marinaraOut = 1 - smoothstep(0, 0.14, u)
-        const margheritaWordIn = smoothstep(0.08, 0.21, u)
-        const margheritaWordOut = 1 - smoothstep(0.26, 0.46, u)
+        const margheritaWordIn = smoothstep(0.08, 0.22, u)
+        const margheritaWordOut = 1 - smoothstep(0.28, 0.48, u)
         const margheritaWordOp = margheritaWordIn * margheritaWordOut
-        const railFade = 1 - smoothstep(0.15, 0.34, u)
-        const headerFade = 1 - smoothstep(0.42, 0.66, u)
-        const edgeFade = 1 - smoothstep(0.24, 0.72, u)
-        const zoom = still ? 0 : smoothstep(0.24, 0.78, u)
-        const dive = still ? 0 : smoothstep(0.74, 1.0, u)
+        const railFade = 1 - smoothstep(0.16, 0.36, u)
+        const headerFade = 1 - smoothstep(0.44, 0.68, u)
+        const edgeFade = 1 - smoothstep(0.26, 0.72, u)
+        const zoom = still ? 0 : smoothstep(0.26, 0.88, u)
 
         // Blend background seamlessly into pure flat #d10824 crimson (zero seam into Our Craft)
         const currentBg = returnBgMix(ret)
@@ -604,30 +603,23 @@ export default function RotatingFlavorSlider({
           headerRef.current.style.pointerEvents = headerFade < 0.15 ? "none" : "auto"
         }
 
-        // Lift Margherita to viewport center, zoom full-screen, then pitch straight into 3D depth
+        // Lift Margherita to viewport center & zoom edge-to-edge — hold FULL-SCREEN cleanly (no shrink, no slide right)
         if (wheelEl.current && cake.current) {
           const rootW = rootEl.clientWidth || window.innerWidth
           const rootH = rootEl.clientHeight || window.innerHeight
           const wheelRestY = wheelEl.current.offsetTop
           const baseDiam = cake.current.offsetWidth || Math.min(rootW, rootH) * 0.78
           const fullScale = (Math.hypot(rootW, rootH) * 1.18) / Math.max(1, baseDiam)
-          const settledScale = rootW >= 1024 ? 0.68 : 0.78
           const liftY = (rootH * 0.5 - wheelRestY) * zoom
-          const diveX = rootW >= 1024 ? rootW * 0.16 * dive : 0
-          const diveY = rootW >= 1024 ? -rootH * 0.02 * dive : -rootH * 0.24 * dive
-          const diveZ = -260 * dive
-          const diveTilt = 26 * dive
-          const scaleNow = (1 + (fullScale - 1) * zoom) * (1 - dive) + settledScale * dive
-          const rotNow = still ? 0 : (n - 1) * turn + ret * 26 + zoom * 46 + dive * 18
+          const scaleNow = 1 + (fullScale - 1) * zoom
+          const rotNow = still ? 0 : (n - 1) * turn + ret * 26 + zoom * 54
 
-          wheelEl.current.style.transform = `translate3d(${diveX.toFixed(2)}px,${(liftY + diveY).toFixed(2)}px,${diveZ.toFixed(2)}px) rotateX(${diveTilt.toFixed(2)}deg)`
+          wheelEl.current.style.transform = `translate3d(0,${liftY.toFixed(2)}px,0)`
           cake.current.style.transform = `rotate(${rotNow.toFixed(2)}deg) scale(${scaleNow.toFixed(4)})`
           cake.current.style.boxShadow =
-            dive > 0.2
-              ? "0 38px 90px rgba(0,0,0,.44)"
-              : zoom > 0.15
-                ? "none"
-                : "0 calc(var(--u) * -1.4) calc(var(--u) * 5.2) rgba(0,0,0,.48),0 0 0 calc(var(--u) * .22) rgba(255,255,255,.12)"
+            zoom > 0.12
+              ? "none"
+              : "0 calc(var(--u) * -1.4) calc(var(--u) * 5.2) rgba(0,0,0,.48),0 0 0 calc(var(--u) * .22) rgba(255,255,255,.12)"
         }
 
         if (last.current !== 0 && ret > 0.5) {

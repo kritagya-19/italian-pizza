@@ -12,13 +12,16 @@ function createRng(seed: number) {
 
 export type PizzaTextureSet = {
   doughMap: THREE.CanvasTexture
-  doughBump: THREE.CanvasTexture
+  doughNormal: THREE.CanvasTexture
+  doughRough: THREE.CanvasTexture
   sauceMap: THREE.CanvasTexture
-  sauceBump: THREE.CanvasTexture
+  sauceNormal: THREE.CanvasTexture
+  sauceRough: THREE.CanvasTexture
   cheeseMap: THREE.CanvasTexture
-  cheeseBump: THREE.CanvasTexture
+  cheeseNormal: THREE.CanvasTexture
+  cheeseRough: THREE.CanvasTexture
   basilMap: THREE.CanvasTexture
-  basilBump: THREE.CanvasTexture
+  basilNormal: THREE.CanvasTexture
   shadowMap: THREE.CanvasTexture
   dispose: () => void
 }
@@ -38,255 +41,162 @@ function finalizeTexture(
   return tex
 }
 
-/** Generate high-contrast procedural fallback textures ready on frame 1 (zero flash, zero 404). */
+/**
+ * Derive a tangent-space Sobel normal map and calibrated linear roughness map
+ * from a source albedo canvas so PBR directional lighting sculpts real micro-relief.
+ */
+function bakeNormalAndRoughness(
+  srcCanvas: HTMLCanvasElement,
+  normalCanvas: HTMLCanvasElement,
+  roughCanvas: HTMLCanvasElement,
+  strength: number,
+  roughMin: number,
+  roughMax: number,
+  invertHeightForRough: boolean
+) {
+  const s = srcCanvas.width
+  const sCtx = srcCanvas.getContext("2d")
+  const nCtx = normalCanvas.getContext("2d")
+  const rCtx = roughCanvas.getContext("2d")
+  if (!sCtx || !nCtx || !rCtx) return
+
+  const src = sCtx.getImageData(0, 0, s, s).data
+  const lum = new Float32Array(s * s)
+  for (let i = 0, p = 0; i < src.length; i += 4, p++) {
+    lum[p] = (src[i] * 0.299 + src[i + 1] * 0.587 + src[i + 2] * 0.114) / 255
+  }
+
+  const nImg = nCtx.createImageData(s, s)
+  const rImg = rCtx.createImageData(s, s)
+  const nd = nImg.data
+  const rd = rImg.data
+
+  for (let y = 0; y < s; y++) {
+    const ym = y > 0 ? y - 1 : 0
+    const yp = y < s - 1 ? y + 1 : s - 1
+    for (let x = 0; x < s; x++) {
+      const xm = x > 0 ? x - 1 : 0
+      const xp = x < s - 1 ? x + 1 : s - 1
+
+      const tl = lum[ym * s + xm]
+      const t = lum[ym * s + x]
+      const tr = lum[ym * s + xp]
+      const l = lum[y * s + xm]
+      const r = lum[y * s + xp]
+      const bl = lum[yp * s + xm]
+      const b = lum[yp * s + x]
+      const br = lum[yp * s + xp]
+
+      const dx = (tr + 2 * r + br - (tl + 2 * l + bl)) * strength
+      const dy = (bl + 2 * b + br - (tl + 2 * t + tr)) * strength
+      const dz = 1.0
+      const invLen = 1 / Math.hypot(dx, dy, dz)
+
+      const idx = (y * s + x) * 4
+      nd[idx] = Math.round((-dx * invLen * 0.5 + 0.5) * 255)
+      nd[idx + 1] = Math.round((-dy * invLen * 0.5 + 0.5) * 255)
+      nd[idx + 2] = Math.round((dz * invLen * 0.5 + 0.5) * 255)
+      nd[idx + 3] = 255
+
+      const h = lum[y * s + x]
+      const rn = invertHeightForRough ? 1 - h : h
+      const rv = Math.round(THREE.MathUtils.clamp(roughMin + (roughMax - roughMin) * rn, 0, 1) * 255)
+      rd[idx] = rv
+      rd[idx + 1] = rv
+      rd[idx + 2] = rv
+      rd[idx + 3] = 255
+    }
+  }
+
+  nCtx.putImageData(nImg, 0, 0)
+  rCtx.putImageData(rImg, 0, 0)
+}
+
+function makeCanvas(size: number): HTMLCanvasElement {
+  const c = document.createElement("canvas")
+  c.width = size
+  c.height = size
+  return c
+}
+
+/** Generate high-contrast fallback textures ready on frame 1 (zero flash). */
 export function createPizzaTextures(maxAnisotropy: number): PizzaTextureSet {
   const aniso = Math.max(1, maxAnisotropy)
   const rng = createRng(1734)
 
-  // 1. RICH GOLDEN-BROWN BLISTERED DOUGH & CORNICIONE
+  // 1. DOUGH & BLISTERED CORNICIONE
   const dSize = 512
-  const doughCanvas = document.createElement("canvas")
-  doughCanvas.width = dSize
-  doughCanvas.height = dSize
+  const doughCanvas = makeCanvas(dSize)
+  const doughNormalCanvas = makeCanvas(dSize)
+  const doughRoughCanvas = makeCanvas(dSize)
   const dCtx = doughCanvas.getContext("2d")!
-
-  const doughBumpCanvas = document.createElement("canvas")
-  doughBumpCanvas.width = dSize
-  doughBumpCanvas.height = dSize
-  const dbCtx = doughBumpCanvas.getContext("2d")!
 
   const cx = dSize / 2
   const cy = dSize / 2
-  const radGrad = dCtx.createRadialGradient(cx, cy, dSize * 0.08, cx, cy, dSize * 0.5)
-  radGrad.addColorStop(0, "#c8924d")
-  radGrad.addColorStop(0.62, "#bc7e38")
-  radGrad.addColorStop(0.82, "#9c5c22")
-  radGrad.addColorStop(0.94, "#7a4014")
-  radGrad.addColorStop(1, "#54260b")
-  dCtx.fillStyle = radGrad
+  const dGrad = dCtx.createRadialGradient(cx, cy, dSize * 0.08, cx, cy, dSize * 0.5)
+  dGrad.addColorStop(0, "#d4a668")
+  dGrad.addColorStop(0.65, "#c48a46")
+  dGrad.addColorStop(0.84, "#a66828")
+  dGrad.addColorStop(1, "#6b3812")
+  dCtx.fillStyle = dGrad
   dCtx.fillRect(0, 0, dSize, dSize)
 
-  dbCtx.fillStyle = "#808080"
-  dbCtx.fillRect(0, 0, dSize, dSize)
-
-  for (let i = 0; i < 420; i++) {
-    const angle = rng() * Math.PI * 2
-    const dist = Math.sqrt(rng()) * dSize * 0.49
-    const x = cx + Math.cos(angle) * dist
-    const y = cy + Math.sin(angle) * dist
-    const r = 3 + rng() * 14
-    const light = rng() > 0.5
-
-    dCtx.beginPath()
-    dCtx.arc(x, y, r, 0, Math.PI * 2)
-    dCtx.fillStyle = light
-      ? `rgba(224, 184, 122, ${0.12 + rng() * 0.14})`
-      : `rgba(88, 42, 12, ${0.16 + rng() * 0.2})`
-    dCtx.fill()
-
-    dbCtx.beginPath()
-    dbCtx.arc(x, y, r * 0.9, 0, Math.PI * 2)
-    const bv = light ? 165 + Math.floor(rng() * 55) : 78 - Math.floor(rng() * 32)
-    dbCtx.fillStyle = `rgba(${bv},${bv},${bv},0.4)`
-    dbCtx.fill()
-  }
-
-  // Intense authentic Neapolitan leopard-spotted oven char
   for (let i = 0; i < 240; i++) {
-    const angle = rng() * Math.PI * 2
-    const dist = dSize * (0.33 + rng() * 0.16)
-    const x = cx + Math.cos(angle) * dist
-    const y = cy + Math.sin(angle) * dist
-    const rx = 2.5 + rng() * 12
-    const ry = 2 + rng() * 9
-    const rot = rng() * Math.PI
-
-    dCtx.save()
-    dCtx.translate(x, y)
-    dCtx.rotate(rot)
-    const g = dCtx.createRadialGradient(0, 0, 0.5, 0, 0, rx)
-    const darkAlpha = 0.68 + rng() * 0.3
-    g.addColorStop(0, `rgba(18, 9, 5, ${darkAlpha})`)
-    g.addColorStop(0.55, `rgba(52, 22, 8, ${darkAlpha * 0.78})`)
-    g.addColorStop(1, "rgba(102, 46, 14, 0)")
+    const ang = rng() * Math.PI * 2
+    const dist = dSize * (0.34 + rng() * 0.16)
+    const rx = 3 + rng() * 12
+    const x = cx + Math.cos(ang) * dist
+    const y = cy + Math.sin(ang) * dist
+    const g = dCtx.createRadialGradient(x, y, 0.5, x, y, rx)
+    g.addColorStop(0, `rgba(20,10,5,${0.65 + rng() * 0.3})`)
+    g.addColorStop(1, "rgba(72,34,12,0)")
     dCtx.fillStyle = g
-    dCtx.scale(1, ry / rx)
     dCtx.beginPath()
-    dCtx.arc(0, 0, rx, 0, Math.PI * 2)
+    dCtx.arc(x, y, rx, 0, Math.PI * 2)
     dCtx.fill()
-    dCtx.restore()
-
-    dbCtx.beginPath()
-    dbCtx.arc(x, y, rx * 0.78, 0, Math.PI * 2)
-    dbCtx.fillStyle = "rgba(242,242,242,0.52)"
-    dbCtx.fill()
   }
+  bakeNormalAndRoughness(doughCanvas, doughNormalCanvas, doughRoughCanvas, 2.2, 0.62, 0.94, false)
 
-  // 2. DEEP RUBY-RED SAN MARZANO DOP SAUCE
+  // 2. SAN MARZANO SAUCE
   const sSize = 512
-  const sauceCanvas = document.createElement("canvas")
-  sauceCanvas.width = sSize
-  sauceCanvas.height = sSize
+  const sauceCanvas = makeCanvas(sSize)
+  const sauceNormalCanvas = makeCanvas(sSize)
+  const sauceRoughCanvas = makeCanvas(sSize)
   const sCtx = sauceCanvas.getContext("2d")!
-
-  const sauceBumpCanvas = document.createElement("canvas")
-  sauceBumpCanvas.width = sSize
-  sauceBumpCanvas.height = sSize
-  const sbCtx = sauceBumpCanvas.getContext("2d")!
-
   const sGrad = sCtx.createRadialGradient(cx, cy, 12, cx, cy, sSize * 0.5)
-  sGrad.addColorStop(0, "#b80d0b")
-  sGrad.addColorStop(0.62, "#8f0708")
-  sGrad.addColorStop(1, "#570304")
+  sGrad.addColorStop(0, "#be110d")
+  sGrad.addColorStop(0.7, "#910808")
+  sGrad.addColorStop(1, "#5c0304")
   sCtx.fillStyle = sGrad
   sCtx.fillRect(0, 0, sSize, sSize)
+  bakeNormalAndRoughness(sauceCanvas, sauceNormalCanvas, sauceRoughCanvas, 1.8, 0.12, 0.38, true)
 
-  sbCtx.fillStyle = "#7e7e7e"
-  sbCtx.fillRect(0, 0, sSize, sSize)
-
-  for (let i = 0; i < 540; i++) {
-    const angle = rng() * Math.PI * 2
-    const dist = Math.sqrt(rng()) * sSize * 0.49
-    const x = cx + Math.cos(angle) * dist
-    const y = cy + Math.sin(angle) * dist
-    const r = 3 + rng() * 17
-    const bright = rng() > 0.5
-    sCtx.beginPath()
-    sCtx.arc(x, y, r, 0, Math.PI * 2)
-    sCtx.fillStyle = bright
-      ? `rgba(204, 24, 16, ${0.24 + rng() * 0.28})`
-      : `rgba(74, 4, 5, ${0.28 + rng() * 0.3})`
-    sCtx.fill()
-
-    const bv = bright ? 175 + Math.floor(rng() * 65) : 55 + Math.floor(rng() * 35)
-    sbCtx.beginPath()
-    sbCtx.arc(x, y, r * 0.85, 0, Math.PI * 2)
-    sbCtx.fillStyle = `rgba(${bv},${bv},${bv},0.46)`
-    sbCtx.fill()
-  }
-
-  // Tomato seeds & torn herbs
-  for (let i = 0; i < 160; i++) {
-    const angle = rng() * Math.PI * 2
-    const dist = Math.sqrt(rng()) * sSize * 0.45
-    const x = cx + Math.cos(angle) * dist
-    const y = cy + Math.sin(angle) * dist
-    sCtx.save()
-    sCtx.translate(x, y)
-    sCtx.rotate(rng() * Math.PI * 2)
-    sCtx.fillStyle = rng() > 0.24 ? "rgba(232, 174, 78, 0.72)" : "rgba(24, 58, 18, 0.76)"
-    sCtx.beginPath()
-    sCtx.ellipse(0, 0, 2.5, 1.2, 0, 0, Math.PI * 2)
-    sCtx.fill()
-    sCtx.restore()
-  }
-
-  // 3. WARM CREAMY FIOR DI LATTE MOZZARELLA
-  const cSize = 256
-  const cheeseCanvas = document.createElement("canvas")
-  cheeseCanvas.width = cSize
-  cheeseCanvas.height = cSize
+  // 3. FIOR DI LATTE MOZZARELLA
+  const cSize = 512
+  const cheeseCanvas = makeCanvas(cSize)
+  const cheeseNormalCanvas = makeCanvas(cSize)
+  const cheeseRoughCanvas = makeCanvas(cSize)
   const cCtx = cheeseCanvas.getContext("2d")!
-
-  const cheeseBumpCanvas = document.createElement("canvas")
-  cheeseBumpCanvas.width = cSize
-  cheeseBumpCanvas.height = cSize
-  const cbCtx = cheeseBumpCanvas.getContext("2d")!
-
-  cCtx.fillStyle = "#efe0c4"
+  cCtx.fillStyle = "#f4e8ce"
   cCtx.fillRect(0, 0, cSize, cSize)
-  cbCtx.fillStyle = "#848484"
-  cbCtx.fillRect(0, 0, cSize, cSize)
+  bakeNormalAndRoughness(cheeseCanvas, cheeseNormalCanvas, cheeseRoughCanvas, 1.4, 0.22, 0.42, true)
 
-  for (let i = 0; i < 120; i++) {
-    const x = rng() * cSize
-    const y = rng() * cSize
-    const r = 4 + rng() * 19
-    const toasted = rng() > 0.76
-    cCtx.beginPath()
-    cCtx.arc(x, y, r, 0, Math.PI * 2)
-    cCtx.fillStyle = toasted
-      ? `rgba(182, 118, 46, ${0.22 + rng() * 0.28})`
-      : `rgba(255, 246, 224, ${0.24 + rng() * 0.26})`
-    cCtx.fill()
-
-    const bv = toasted ? 96 : 162 + Math.floor(rng() * 44)
-    cbCtx.beginPath()
-    cbCtx.arc(x, y, r * 0.8, 0, Math.PI * 2)
-    cbCtx.fillStyle = `rgba(${bv},${bv},${bv},0.34)`
-    cbCtx.fill()
-  }
-
-  // 4. DEEP EMERALD ITALIAN SWEET BASIL LEAF
-  const bSize = 256
-  const basilCanvas = document.createElement("canvas")
-  basilCanvas.width = bSize
-  basilCanvas.height = bSize
+  // 4. REAL ALPHA-CUTOUT SWEET BASIL (transparent until real PNG hydrates)
+  const bSize = 512
+  const basilCanvas = makeCanvas(bSize)
+  const basilNormalCanvas = makeCanvas(bSize)
+  const basilRoughCanvas = makeCanvas(bSize) // temp unused
   const bCtx = basilCanvas.getContext("2d")!
-
-  const basilBumpCanvas = document.createElement("canvas")
-  basilBumpCanvas.width = bSize
-  basilBumpCanvas.height = bSize
-  const bbCtx = basilBumpCanvas.getContext("2d")!
-
-  const bGrad = bCtx.createLinearGradient(0, 0, bSize, bSize)
-  bGrad.addColorStop(0, "#2f8f32")
-  bGrad.addColorStop(0.5, "#196623")
-  bGrad.addColorStop(1, "#0b3812")
-  bCtx.fillStyle = bGrad
-  bCtx.fillRect(0, 0, bSize, bSize)
-
-  bbCtx.fillStyle = "#808080"
-  bbCtx.fillRect(0, 0, bSize, bSize)
-
-  bCtx.strokeStyle = "rgba(112, 198, 86, 0.65)"
-  bCtx.lineWidth = 4
+  bCtx.clearRect(0, 0, bSize, bSize)
+  bCtx.fillStyle = "#1c7527"
   bCtx.beginPath()
-  bCtx.moveTo(bSize * 0.5, 0)
-  bCtx.lineTo(bSize * 0.5, bSize)
-  bCtx.stroke()
+  bCtx.ellipse(bSize / 2, bSize / 2, bSize * 0.32, bSize * 0.44, 0, 0, Math.PI * 2)
+  bCtx.fill()
+  bakeNormalAndRoughness(basilCanvas, basilNormalCanvas, basilRoughCanvas, 1.8, 0.24, 0.42, true)
 
-  bbCtx.strokeStyle = "#e0e0e0"
-  bbCtx.lineWidth = 5
-  bbCtx.beginPath()
-  bbCtx.moveTo(bSize * 0.5, 0)
-  bbCtx.lineTo(bSize * 0.5, bSize)
-  bbCtx.stroke()
-
-  for (let i = 1; i <= 6; i++) {
-    const y0 = (i / 7) * bSize
-    for (const dir of [-1, 1]) {
-      bCtx.strokeStyle = "rgba(104, 190, 78, 0.42)"
-      bCtx.lineWidth = 2
-      bCtx.beginPath()
-      bCtx.moveTo(bSize * 0.5, y0)
-      bCtx.quadraticCurveTo(
-        bSize * 0.5 + dir * bSize * 0.22,
-        y0 - 12,
-        bSize * 0.5 + dir * bSize * 0.46,
-        y0 - 34
-      )
-      bCtx.stroke()
-
-      bbCtx.strokeStyle = "#c8c8c8"
-      bbCtx.lineWidth = 3
-      bbCtx.beginPath()
-      bbCtx.moveTo(bSize * 0.5, y0)
-      bbCtx.quadraticCurveTo(
-        bSize * 0.5 + dir * bSize * 0.22,
-        y0 - 12,
-        bSize * 0.5 + dir * bSize * 0.46,
-        y0 - 34
-      )
-      bbCtx.stroke()
-    }
-  }
-
-  // 5. SOFT RADIAL CONTACT SHADOW (zero hard box edge)
+  // 5. SOFT RADIAL CONTACT SHADOW
   const shSize = 256
-  const shadowCanvas = document.createElement("canvas")
-  shadowCanvas.width = shSize
-  shadowCanvas.height = shSize
+  const shadowCanvas = makeCanvas(shSize)
   const shCtx = shadowCanvas.getContext("2d")!
   const shGrad = shCtx.createRadialGradient(
     shSize / 2,
@@ -296,20 +206,26 @@ export function createPizzaTextures(maxAnisotropy: number): PizzaTextureSet {
     shSize / 2,
     shSize * 0.48
   )
-  shGrad.addColorStop(0, "rgba(32, 0, 5, 0.68)")
-  shGrad.addColorStop(0.55, "rgba(32, 0, 5, 0.30)")
-  shGrad.addColorStop(1, "rgba(32, 0, 5, 0)")
+  shGrad.addColorStop(0, "rgba(28, 0, 5, 0.68)")
+  shGrad.addColorStop(0.55, "rgba(28, 0, 5, 0.28)")
+  shGrad.addColorStop(1, "rgba(28, 0, 5, 0)")
   shCtx.fillStyle = shGrad
   shCtx.fillRect(0, 0, shSize, shSize)
 
   const doughMap = finalizeTexture(doughCanvas, true, aniso)
-  const doughBump = finalizeTexture(doughBumpCanvas, false, aniso)
+  const doughNormal = finalizeTexture(doughNormalCanvas, false, aniso)
+  const doughRough = finalizeTexture(doughRoughCanvas, false, aniso)
+
   const sauceMap = finalizeTexture(sauceCanvas, true, aniso)
-  const sauceBump = finalizeTexture(sauceBumpCanvas, false, aniso)
+  const sauceNormal = finalizeTexture(sauceNormalCanvas, false, aniso)
+  const sauceRough = finalizeTexture(sauceRoughCanvas, false, aniso)
+
   const cheeseMap = finalizeTexture(cheeseCanvas, true, aniso, true)
-  const cheeseBump = finalizeTexture(cheeseBumpCanvas, false, aniso, true)
+  const cheeseNormal = finalizeTexture(cheeseNormalCanvas, false, aniso, true)
+  const cheeseRough = finalizeTexture(cheeseRoughCanvas, false, aniso, true)
+
   const basilMap = finalizeTexture(basilCanvas, true, aniso)
-  const basilBump = finalizeTexture(basilBumpCanvas, false, aniso)
+  const basilNormal = finalizeTexture(basilNormalCanvas, false, aniso)
 
   const shadowMap = new THREE.CanvasTexture(shadowCanvas)
   shadowMap.colorSpace = THREE.SRGBColorSpace
@@ -317,223 +233,169 @@ export function createPizzaTextures(maxAnisotropy: number): PizzaTextureSet {
 
   return {
     doughMap,
-    doughBump,
+    doughNormal,
+    doughRough,
     sauceMap,
-    sauceBump,
+    sauceNormal,
+    sauceRough,
     cheeseMap,
-    cheeseBump,
+    cheeseNormal,
+    cheeseRough,
     basilMap,
-    basilBump,
+    basilNormal,
     shadowMap,
     dispose() {
       doughMap.dispose()
-      doughBump.dispose()
+      doughNormal.dispose()
+      doughRough.dispose()
       sauceMap.dispose()
-      sauceBump.dispose()
+      sauceNormal.dispose()
+      sauceRough.dispose()
       cheeseMap.dispose()
-      cheeseBump.dispose()
+      cheeseNormal.dispose()
+      cheeseRough.dispose()
       basilMap.dispose()
-      basilBump.dispose()
+      basilNormal.dispose()
       shadowMap.dispose()
     },
   }
 }
 
+export type LayerTextureUrls = {
+  dough: string
+  sauce: string
+  cheese: string
+  basil: string
+}
+
 /**
- * Load real Margherita photography & basil leaf cutout artwork and bake
- * rich, high-contrast photo-derived albedo + linear bump maps directly onto
- * the live procedural CanvasTexture slots (zero extra material swaps, zero flash).
+ * Load all 4 dedicated photorealistic ingredient maps and bake crisp
+ * tangent-space Sobel normal maps + calibrated linear roughness maps onto
+ * the active WebGL textures (zero material swap, zero external 404s).
  */
-export function hydrateMargheritaPhotoTextures(
+export function hydrateIngredientTextures(
   textures: PizzaTextureSet,
-  pizzaPhotoSrc: string,
-  basilPhotoSrc: string,
+  urls: LayerTextureUrls,
   isCancelled: () => boolean
 ) {
-  const pizzaImg = new Image()
-  pizzaImg.decoding = "async"
-  pizzaImg.referrerPolicy = "no-referrer"
-  pizzaImg.onload = () => {
-    if (isCancelled() || !pizzaImg.naturalWidth) return
-    const pw = pizzaImg.naturalWidth
-    const ph = pizzaImg.naturalHeight
-    const side = Math.min(pw, ph)
-    const sx = (pw - side) * 0.5
-    const sy = (ph - side) * 0.5
+  // 1. REAL BAKED DOUGH & BLISTERED CORNICIONE (tightly cropped inside round pie to exclude wood table)
+  const doughImg = new Image()
+  doughImg.decoding = "async"
+  doughImg.referrerPolicy = "no-referrer"
+  doughImg.onload = () => {
+    if (isCancelled() || !doughImg.naturalWidth) return
+    const dc = textures.doughMap.image as HTMLCanvasElement
+    const dn = textures.doughNormal.image as HTMLCanvasElement
+    const dr = textures.doughRough.image as HTMLCanvasElement
+    const ctx = dc.getContext("2d")
+    if (!ctx) return
 
-    // 1. REAL PHOTO DOUGH & CORNICIONE MAP (full top-down Margherita pie gives real blistered leopard crust rim)
-    const dCanvas = textures.doughMap.image as HTMLCanvasElement
-    const dCtx = dCanvas.getContext("2d")
-    const dbCanvas = textures.doughBump.image as HTMLCanvasElement
-    const dbCtx = dbCanvas.getContext("2d")
-    if (dCtx && dbCtx) {
-      const s = dCanvas.width
-      dCtx.save()
-      dCtx.clearRect(0, 0, s, s)
-      // Slightly zoom so the real charred outer crust hugs the LatheGeometry rim seamlessly
-      const cropPad = side * 0.065
-      dCtx.filter = "contrast(1.18) saturate(1.16) brightness(0.92)"
-      dCtx.drawImage(pizzaImg, sx + cropPad, sy + cropPad, side - cropPad * 2, side - cropPad * 2, 0, 0, s, s)
-      dCtx.filter = "none"
+    const s = dc.width
+    const iw = doughImg.naturalWidth
+    const ih = doughImg.naturalHeight
+    // Exact crop hugging the round baked cornicione edge so zero wood table shows on rim/underside
+    const sx = iw * 0.088
+    const sy = ih * 0.072
+    const sw = iw * 0.824
+    const sh = ih * 0.828
 
-      // Warm golden baked inner-base tone so when layers explode, the dough floor looks freshly baked & clean
-      const floorGrad = dCtx.createRadialGradient(s / 2, s / 2, s * 0.05, s / 2, s / 2, s * 0.36)
-      floorGrad.addColorStop(0, "rgba(186, 118, 52, 0.72)")
-      floorGrad.addColorStop(0.68, "rgba(176, 102, 42, 0.52)")
-      floorGrad.addColorStop(1, "rgba(176, 102, 42, 0)")
-      dCtx.fillStyle = floorGrad
-      dCtx.fillRect(0, 0, s, s)
-      dCtx.restore()
+    ctx.save()
+    // Rich baked crust backing for safe edge bleed on rounded rim/underside
+    ctx.fillStyle = "#8c5324"
+    ctx.fillRect(0, 0, s, s)
+    ctx.beginPath()
+    ctx.arc(s * 0.5, s * 0.5, s * 0.495, 0, Math.PI * 2)
+    ctx.clip()
+    ctx.filter = "contrast(1.10) saturate(1.10) brightness(0.98)"
+    ctx.drawImage(doughImg, sx, sy, sw, sh, 0, 0, s, s)
+    ctx.filter = "none"
+    ctx.restore()
 
-      // Derive high-relief bump from luminance of photo crust
-      const imgData = dCtx.getImageData(0, 0, s, s)
-      const bData = dbCtx.createImageData(s, s)
-      const d = imgData.data
-      const b = bData.data
-      for (let i = 0; i < d.length; i += 4) {
-        const lum = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114
-        // Invert dark blister spots slightly for realistic puffed char relief
-        const v = Math.min(255, Math.max(0, 255 - lum * 0.75 + 48))
-        b[i] = v
-        b[i + 1] = v
-        b[i + 2] = v
-        b[i + 3] = 255
-      }
-      dbCtx.putImageData(bData, 0, 0)
-      textures.doughMap.needsUpdate = true
-      textures.doughBump.needsUpdate = true
-    }
-
-    // 2. REAL PHOTO SAN MARZANO SAUCE MAP (tight inner crop + rich ruby saturation grade)
-    const sCanvas = textures.sauceMap.image as HTMLCanvasElement
-    const sCtx = sCanvas.getContext("2d")
-    const sbCanvas = textures.sauceBump.image as HTMLCanvasElement
-    const sbCtx = sbCanvas.getContext("2d")
-    if (sCtx && sbCtx) {
-      const s = sCanvas.width
-      sCtx.save()
-      sCtx.clearRect(0, 0, s, s)
-      const cropPad = side * 0.18
-      sCtx.filter = "contrast(1.26) saturate(1.42) brightness(0.84)"
-      sCtx.drawImage(pizzaImg, sx + cropPad, sy + cropPad, side - cropPad * 2, side - cropPad * 2, 0, 0, s, s)
-      sCtx.filter = "none"
-
-      // Blend deep ruby crushed tomato wash softly to unify any bright mozzarella pixels into juicy sauce
-      sCtx.globalCompositeOperation = "multiply"
-      const ruby = sCtx.createRadialGradient(s / 2, s / 2, s * 0.05, s / 2, s / 2, s * 0.52)
-      ruby.addColorStop(0, "rgba(210, 26, 20, 0.92)")
-      ruby.addColorStop(0.75, "rgba(182, 16, 14, 0.96)")
-      ruby.addColorStop(1, "rgba(120, 6, 8, 1)")
-      sCtx.fillStyle = ruby
-      sCtx.fillRect(0, 0, s, s)
-      sCtx.globalCompositeOperation = "source-over"
-      sCtx.restore()
-
-      const imgData = sCtx.getImageData(0, 0, s, s)
-      const bData = sbCtx.createImageData(s, s)
-      const d = imgData.data
-      const b = bData.data
-      for (let i = 0; i < d.length; i += 4) {
-        const lum = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114
-        const v = Math.min(255, Math.max(0, lum * 2.1 + 32))
-        b[i] = v
-        b[i + 1] = v
-        b[i + 2] = v
-        b[i + 3] = 255
-      }
-      sbCtx.putImageData(bData, 0, 0)
-      textures.sauceMap.needsUpdate = true
-      textures.sauceBump.needsUpdate = true
-    }
-
-    // 3. REAL PHOTO FIOR DI LATTE MOZZARELLA TEXTURE (creamy golden patch sampled from pie center)
-    const cCanvas = textures.cheeseMap.image as HTMLCanvasElement
-    const cCtx = cCanvas.getContext("2d")
-    const cbCanvas = textures.cheeseBump.image as HTMLCanvasElement
-    const cbCtx = cbCanvas.getContext("2d")
-    if (cCtx && cbCtx) {
-      const s = cCanvas.width
-      cCtx.save()
-      cCtx.clearRect(0, 0, s, s)
-      const patch = side * 0.24
-      cCtx.filter = "contrast(1.12) saturate(0.82) brightness(1.06)"
-      cCtx.drawImage(pizzaImg, sx + side * 0.36, sy + side * 0.36, patch, patch, 0, 0, s, s)
-      cCtx.filter = "none"
-      // Warm creamy milk veil so every medallion stays unmistakably rich melted mozzarella
-      cCtx.fillStyle = "rgba(252, 240, 214, 0.52)"
-      cCtx.fillRect(0, 0, s, s)
-      // Subtle toasted golden oven spots
-      const rng = createRng(99)
-      for (let i = 0; i < 40; i++) {
-        const rx = rng() * s
-        const ry = rng() * s
-        const rr = 3 + rng() * 14
-        const g = cCtx.createRadialGradient(rx, ry, 0.5, rx, ry, rr)
-        g.addColorStop(0, `rgba(196, 128, 44, ${0.28 + rng() * 0.22})`)
-        g.addColorStop(1, "rgba(196, 128, 44, 0)")
-        cCtx.fillStyle = g
-        cCtx.beginPath()
-        cCtx.arc(rx, ry, rr, 0, Math.PI * 2)
-        cCtx.fill()
-      }
-      cCtx.restore()
-
-      const imgData = cCtx.getImageData(0, 0, s, s)
-      const bData = cbCtx.createImageData(s, s)
-      const d = imgData.data
-      const b = bData.data
-      for (let i = 0; i < d.length; i += 4) {
-        const lum = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114
-        const v = Math.min(255, Math.max(0, lum))
-        b[i] = v
-        b[i + 1] = v
-        b[i + 2] = v
-        b[i + 3] = 255
-      }
-      cbCtx.putImageData(bData, 0, 0)
-      textures.cheeseMap.needsUpdate = true
-      textures.cheeseBump.needsUpdate = true
-    }
+    bakeNormalAndRoughness(dc, dn, dr, 2.8, 0.58, 0.94, false)
+    textures.doughMap.needsUpdate = true
+    textures.doughNormal.needsUpdate = true
+    textures.doughRough.needsUpdate = true
   }
-  pizzaImg.src = pizzaPhotoSrc
+  doughImg.src = urls.dough
 
-  // 4. REAL PHOTO BASIL LEAF CUTOUT TEXTURE
+  // 2. REAL HAND-CRUSHED SAN MARZANO DOP SAUCE
+  const sauceImg = new Image()
+  sauceImg.decoding = "async"
+  sauceImg.referrerPolicy = "no-referrer"
+  sauceImg.onload = () => {
+    if (isCancelled() || !sauceImg.naturalWidth) return
+    const sc = textures.sauceMap.image as HTMLCanvasElement
+    const sn = textures.sauceNormal.image as HTMLCanvasElement
+    const sr = textures.sauceRough.image as HTMLCanvasElement
+    const ctx = sc.getContext("2d")
+    if (!ctx) return
+
+    const s = sc.width
+    ctx.save()
+    ctx.clearRect(0, 0, s, s)
+    ctx.filter = "contrast(1.12) saturate(1.18) brightness(0.94)"
+    ctx.drawImage(sauceImg, 0, 0, sauceImg.naturalWidth, sauceImg.naturalHeight, 0, 0, s, s)
+    ctx.filter = "none"
+    ctx.restore()
+
+    bakeNormalAndRoughness(sc, sn, sr, 2.6, 0.12, 0.36, true)
+    textures.sauceMap.needsUpdate = true
+    textures.sauceNormal.needsUpdate = true
+    textures.sauceRough.needsUpdate = true
+  }
+  sauceImg.src = urls.sauce
+
+  // 3. REAL MELTED FIOR DI LATTE MOZZARELLA
+  const cheeseImg = new Image()
+  cheeseImg.decoding = "async"
+  cheeseImg.referrerPolicy = "no-referrer"
+  cheeseImg.onload = () => {
+    if (isCancelled() || !cheeseImg.naturalWidth) return
+    const cc = textures.cheeseMap.image as HTMLCanvasElement
+    const cn = textures.cheeseNormal.image as HTMLCanvasElement
+    const cr = textures.cheeseRough.image as HTMLCanvasElement
+    const ctx = cc.getContext("2d")
+    if (!ctx) return
+
+    const s = cc.width
+    ctx.save()
+    ctx.clearRect(0, 0, s, s)
+    ctx.filter = "contrast(1.06) saturate(1.08) brightness(0.98)"
+    ctx.drawImage(cheeseImg, 0, 0, cheeseImg.naturalWidth, cheeseImg.naturalHeight, 0, 0, s, s)
+    ctx.filter = "none"
+    ctx.restore()
+
+    bakeNormalAndRoughness(cc, cn, cr, 1.8, 0.20, 0.42, true)
+    textures.cheeseMap.needsUpdate = true
+    textures.cheeseNormal.needsUpdate = true
+    textures.cheeseRough.needsUpdate = true
+  }
+  cheeseImg.src = urls.cheese
+
+  // 4. REAL TRANSPARENT ALPHA-CUTOUT SWEET BASIL LEAF
   const basilImg = new Image()
   basilImg.decoding = "async"
   basilImg.referrerPolicy = "no-referrer"
   basilImg.onload = () => {
     if (isCancelled() || !basilImg.naturalWidth) return
-    const bCanvas = textures.basilMap.image as HTMLCanvasElement
-    const bCtx = bCanvas.getContext("2d")
-    const bbCanvas = textures.basilBump.image as HTMLCanvasElement
-    const bbCtx = bbCanvas.getContext("2d")
-    if (bCtx && bbCtx) {
-      const s = bCanvas.width
-      // Fill base with rich deep basil green first so transparent cutout edges blend naturally
-      bCtx.save()
-      bCtx.fillStyle = "#175e21"
-      bCtx.fillRect(0, 0, s, s)
-      bCtx.filter = "contrast(1.16) saturate(1.25) brightness(0.92)"
-      bCtx.drawImage(basilImg, -s * 0.12, -s * 0.12, s * 1.24, s * 1.24)
-      bCtx.filter = "none"
-      bCtx.restore()
+    const bc = textures.basilMap.image as HTMLCanvasElement
+    const bn = textures.basilNormal.image as HTMLCanvasElement
+    const dummyRough = makeCanvas(bc.width)
+    const ctx = bc.getContext("2d")
+    if (!ctx) return
 
-      const imgData = bCtx.getImageData(0, 0, s, s)
-      const bData = bbCtx.createImageData(s, s)
-      const d = imgData.data
-      const b = bData.data
-      for (let i = 0; i < d.length; i += 4) {
-        const lum = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114
-        const v = Math.min(255, Math.max(0, lum * 1.45))
-        b[i] = v
-        b[i + 1] = v
-        b[i + 2] = v
-        b[i + 3] = 255
-      }
-      bbCtx.putImageData(bData, 0, 0)
-      textures.basilMap.needsUpdate = true
-      textures.basilBump.needsUpdate = true
-    }
+    const s = bc.width
+    ctx.save()
+    // Preserve full crisp transparency so alphaTest cuts the EXACT real basil leaf silhouette
+    ctx.clearRect(0, 0, s, s)
+    ctx.filter = "contrast(1.10) saturate(1.16) brightness(0.95)"
+    ctx.drawImage(basilImg, s * 0.04, s * 0.04, s * 0.92, s * 0.92)
+    ctx.filter = "none"
+    ctx.restore()
+
+    bakeNormalAndRoughness(bc, bn, dummyRough, 2.2, 0.22, 0.40, true)
+    textures.basilMap.needsUpdate = true
+    textures.basilNormal.needsUpdate = true
   }
-  basilImg.src = basilPhotoSrc
+  basilImg.src = urls.basil
 }

@@ -3,8 +3,8 @@
 import * as React from "react"
 import gsap from "gsap"
 import { ScrollTrigger } from "gsap/ScrollTrigger"
-import { ArrowUp, ChevronDown, ChevronUp, Flame } from "lucide-react"
-import Pizza3DScene, { type PizzaViewPreset } from "./pizza-3d-scene"
+import { ArrowUp, Flame } from "lucide-react"
+import Pizza3DScene from "./pizza-3d-scene"
 
 gsap.registerPlugin(ScrollTrigger)
 
@@ -17,7 +17,6 @@ export type CraftChapter = {
   spec: string
   image: string
   alt: string
-  preset: Exclude<PizzaViewPreset, "scroll">
 }
 
 const CRAFT_CHAPTERS: CraftChapter[] = [
@@ -31,7 +30,6 @@ const CRAFT_CHAPTERS: CraftChapter[] = [
     spec: "72h Cold Rest · 68% Hydration",
     image: "/src/assets/images/craft_dough_ferment_1797875561993.jpg",
     alt: "Artisan Neapolitan pizza dough balls slow-fermenting in a flour-dusted wooden proofing box",
-    preset: "dough",
   },
   {
     id: "sauce",
@@ -43,7 +41,6 @@ const CRAFT_CHAPTERS: CraftChapter[] = [
     spec: "DOP Tomatoes · Crushed Raw",
     image: "/src/assets/images/craft_san_marzano_1797875562761.jpg",
     alt: "Hand-crushed San Marzano DOP tomatoes drizzled with olive oil and topped with fresh basil leaves",
-    preset: "sauce",
   },
   {
     id: "fire",
@@ -55,15 +52,7 @@ const CRAFT_CHAPTERS: CraftChapter[] = [
     spec: "485°C Hearth · 90s Bake",
     image: "/src/assets/images/craft_wood_oven_1797875562225.jpg",
     alt: "Blistered Neapolitan Margherita pizza lifted on a steel peel inside a roaring wood-fired brick oven",
-    preset: "exploded",
   },
-]
-
-const PRESET_CONTROLS: { id: Exclude<PizzaViewPreset, "scroll">; label: string }[] = [
-  { id: "assembled", label: "Assembled" },
-  { id: "dough", label: "Dough" },
-  { id: "sauce", label: "Sauce" },
-  { id: "exploded", label: "Exploded" },
 ]
 
 export type OurCraftSectionProps = {
@@ -86,32 +75,14 @@ export default function OurCraftSection({
   const statsRef = React.useRef<HTMLDivElement | null>(null)
 
   const scrollProgressRef = React.useRef(0)
-  const manualOverrideRef = React.useRef<{ active: boolean; scrollY: number; at: number }>({
-    active: false,
-    scrollY: 0,
-    at: 0,
-  })
-
   const [activeChapter, setActiveChapter] = React.useState(0)
-  const [viewPreset, setViewPreset] = React.useState<PizzaViewPreset>("scroll")
-  const [controlsOpen, setControlsOpen] = React.useState(true)
-
-  const selectPreset = React.useCallback((next: Exclude<PizzaViewPreset, "scroll">) => {
-    manualOverrideRef.current = {
-      active: true,
-      scrollY: window.scrollY,
-      at: performance.now(),
-    }
-    setViewPreset(next)
-  }, [])
 
   React.useEffect(() => {
     const root = sectionRef.current
     if (!root) return
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
 
-    // Compute exact normalized timeline (0 -> 0.25 -> 0.50 -> 0.75 -> 1.00)
-    // anchored directly to real DOM centers of Header, Ch.01, Ch.02, Ch.03, and Closing CTA
+    // Live DOM anchor timeline: 0.00 (entry) -> 0.25 (Ch.01 Dough) -> 0.50 (Ch.02 Sauce) -> 0.75 (Ch.03 Fire) -> 1.00 (CTA)
     const updateLiveTimeline = () => {
       const anchors = [
         headingRef.current,
@@ -149,16 +120,6 @@ export default function OurCraftSection({
 
       const nextChapter = p < 0.375 ? 0 : p < 0.625 ? 1 : 2
       setActiveChapter((prev) => (prev === nextChapter ? prev : nextChapter))
-
-      const override = manualOverrideRef.current
-      if (
-        override.active &&
-        performance.now() - override.at > 300 &&
-        Math.abs(window.scrollY - override.scrollY) > 32
-      ) {
-        override.active = false
-        setViewPreset("scroll")
-      }
     }
 
     const ctx = gsap.context(() => {
@@ -260,17 +221,15 @@ export default function OurCraftSection({
       style={{ backgroundColor: "#d10824" }}
       aria-labelledby="our-craft-heading"
     >
-      {/* FULL-BLEED STICKY 3D STAGE — direct child of section so it stays pinned the entire scroll */}
-      <div className="sticky top-0 z-20 lg:z-0 h-[46svh] sm:h-[52svh] lg:h-[100svh] w-full flex flex-col justify-end pointer-events-none">
+      {/* FULL-BLEED UNOBSTRUCTED 3D STAGE — direct child stays pinned for the entire section scroll */}
+      <div className="sticky top-0 z-20 lg:z-0 h-[48svh] sm:h-[52svh] lg:h-[100svh] w-full pointer-events-none">
         <Pizza3DScene
           scrollProgressRef={scrollProgressRef}
-          preset={viewPreset}
           fallbackImage="/src/assets/images/pizza_margherita_topdown_1797847361751.jpg"
-          basilImage="/src/assets/images/garnish_basil_leaf.png"
-          className="absolute inset-0 w-full h-full"
+          className="w-full h-full"
         />
 
-        {/* Subtle mobile-only bottom fade into the pure crimson chapter text */}
+        {/* Subtle mobile-only bottom blend into chapter prose */}
         <div
           className="lg:hidden pointer-events-none absolute inset-x-0 bottom-0 h-14"
           style={{
@@ -278,64 +237,11 @@ export default function OurCraftSection({
           }}
           aria-hidden="true"
         />
-
-        {/* Single collapsible bottom-center view dock (no backdrop-filter over WebGL) */}
-        <div className="relative z-10 flex justify-center lg:justify-end lg:pr-[10vw] pb-3 sm:pb-5 lg:pb-8 px-3 pointer-events-none">
-          <div className="pointer-events-auto inline-flex items-center gap-1 p-1 rounded-full bg-[#220408]/90 border border-white/22 shadow-[0_14px_34px_rgba(0,0,0,0.42)]">
-            {controlsOpen && (
-              <div
-                className="flex items-center gap-1 pr-1 border-r border-white/15"
-                role="group"
-                aria-label="3D pizza layer view presets"
-              >
-                {PRESET_CONTROLS.map((ctrl) => {
-                  const isActive =
-                    viewPreset === ctrl.id ||
-                    (viewPreset === "scroll" &&
-                      ((ctrl.id === "dough" && activeChapter === 0) ||
-                        (ctrl.id === "sauce" && activeChapter === 1) ||
-                        (ctrl.id === "exploded" && activeChapter === 2)))
-                  return (
-                    <button
-                      key={ctrl.id}
-                      type="button"
-                      onClick={() => selectPreset(ctrl.id)}
-                      aria-pressed={viewPreset === ctrl.id}
-                      className={
-                        "px-3 sm:px-3.5 py-1.5 rounded-full font-display text-xs sm:text-[13px] font-bold uppercase tracking-[0.1em] whitespace-nowrap cursor-pointer transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2 " +
-                        (isActive
-                          ? "bg-[#f7f1e8] text-[#1d0e0b]"
-                          : "text-white/85 hover:text-white hover:bg-white/12")
-                      }
-                    >
-                      {ctrl.label}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setControlsOpen((open) => !open)}
-              aria-expanded={controlsOpen}
-              aria-label={controlsOpen ? "Hide controls" : "Show controls"}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full font-display text-xs font-bold uppercase tracking-[0.1em] text-white/80 hover:text-white hover:bg-white/10 whitespace-nowrap cursor-pointer transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2"
-            >
-              <span>{controlsOpen ? "Hide" : "Controls"}</span>
-              {controlsOpen ? (
-                <ChevronDown className="w-3.5 h-3.5" />
-              ) : (
-                <ChevronUp className="w-3.5 h-3.5" />
-              )}
-            </button>
-          </div>
-        </div>
       </div>
 
-      {/* LEFT EDITORIAL SCROLLING RAIL — pulled onto full-bleed sticky stage on desktop */}
+      {/* LEFT EDITORIAL SCROLLING RAIL — pure uncluttered storytelling, no right-side controls */}
       <div className="relative z-10 w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-14 xl:px-20 lg:-mt-[100svh] pointer-events-none">
-        <div className="w-full lg:w-[44%] lg:max-w-[540px] pt-10 sm:pt-14 lg:pt-28 pb-16 sm:pb-24 space-y-20 sm:space-y-28 lg:space-y-44">
+        <div className="w-full lg:w-[42%] lg:max-w-[520px] pt-10 sm:pt-14 lg:pt-28 pb-16 sm:pb-24 space-y-20 sm:space-y-28 lg:space-y-44">
           {/* Editorial Section Header */}
           <div
             ref={headingRef}
@@ -371,19 +277,10 @@ export default function OurCraftSection({
                   (isCurrent ? "border-[#f7f1e8]" : "border-white/22")
                 }
               >
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-2 text-xs sm:text-[13px] font-display font-bold uppercase tracking-[0.16em] text-white/85">
-                    <span className="tabular-nums">{chapter.number}</span>
-                    <span aria-hidden="true">/</span>
-                    <span>{chapter.label}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => selectPreset(chapter.preset)}
-                    className="font-display text-xs font-bold uppercase tracking-[0.14em] text-white/85 hover:text-white underline underline-offset-4 decoration-white/45 hover:decoration-white cursor-pointer transition-colors"
-                  >
-                    Inspect 3D
-                  </button>
+                <div className="flex items-center gap-2 text-xs sm:text-[13px] font-display font-bold uppercase tracking-[0.16em] text-white/85">
+                  <span className="tabular-nums">{chapter.number}</span>
+                  <span aria-hidden="true">/</span>
+                  <span>{chapter.label}</span>
                 </div>
 
                 <h3 className="mt-2.5 font-display text-4xl sm:text-[46px] font-black uppercase leading-[0.92] tracking-[0.005em] text-[#f7f1e8]">
