@@ -252,7 +252,7 @@ type LayerTargets = {
   spinSpeed: number
 }
 
-// Smooth dramatic 4-layer explode keyframes locked 1:1 to live DOM chapter centers
+// Smooth 4-layer explode keyframes locked 1:1 to vertical Our Craft chapter stops (0.18 / 0.40 / 0.62 / 0.82 / 1.00)
 const KEYFRAMES: { t: number; pose: LayerTargets }[] = [
   {
     t: 0.0,
@@ -268,42 +268,59 @@ const KEYFRAMES: { t: number; pose: LayerTargets }[] = [
     },
   },
   {
-    t: 0.25,
+    // 01 Dough — low cornicione inspection angle highlighting airy blistered rim
+    t: 0.18,
     pose: {
-      doughY: -0.36,
-      sauceY: 0.84,
-      cheeseY: 1.56,
-      basilY: 2.22,
-      polar: 1.15,
-      radius: 8.5,
-      lookY: 0.28,
-      spinSpeed: 0.15,
+      doughY: -0.62,
+      sauceY: 0.58,
+      cheeseY: 1.30,
+      basilY: 2.02,
+      polar: 1.24,
+      radius: 8.4,
+      lookY: -0.02,
+      spinSpeed: 0.12,
     },
   },
   {
-    t: 0.50,
+    // 02 Sauce — mid-elevated split exposing velvety San Marzano crushed tomato disc
+    t: 0.40,
     pose: {
-      doughY: -1.00,
-      sauceY: 0.16,
+      doughY: -1.04,
+      sauceY: 0.08,
       cheeseY: 1.18,
-      basilY: 1.94,
-      polar: 0.96,
-      radius: 8.3,
-      lookY: 0.22,
+      basilY: 1.98,
+      polar: 0.90,
+      radius: 8.2,
+      lookY: 0.16,
       spinSpeed: 0.14,
     },
   },
   {
-    t: 0.75,
+    // 03 Cheese — slightly overhead wide split spotlighting creamy fior di latte pools & oil sheen
+    t: 0.62,
     pose: {
-      doughY: -1.52,
-      sauceY: -0.32,
-      cheeseY: 0.82,
-      basilY: 1.92,
-      polar: 1.12,
-      radius: 9.4,
-      lookY: 0.16,
-      spinSpeed: 0.20,
+      doughY: -1.36,
+      sauceY: -0.30,
+      cheeseY: 0.72,
+      basilY: 1.88,
+      polar: 0.72,
+      radius: 8.1,
+      lookY: 0.34,
+      spinSpeed: 0.16,
+    },
+  },
+  {
+    // 04 Fire — dramatic full exploded hero pose showcasing oven-blistered finish & lifted basil
+    t: 0.82,
+    pose: {
+      doughY: -1.56,
+      sauceY: -0.36,
+      cheeseY: 0.76,
+      basilY: 1.84,
+      polar: 1.14,
+      radius: 9.1,
+      lookY: 0.14,
+      spinSpeed: 0.21,
     },
   },
   {
@@ -313,10 +330,10 @@ const KEYFRAMES: { t: number; pose: LayerTargets }[] = [
       sauceY: 0,
       cheeseY: 0,
       basilY: 0,
-      polar: 0.88,
+      polar: 0.84,
       radius: 7.3,
       lookY: 0.04,
-      spinSpeed: 0.13,
+      spinSpeed: 0.12,
     },
   },
 ]
@@ -810,24 +827,58 @@ export default function Pizza3DScene({
       }
     }
 
+    let isVisible = false
+
+    function scheduleNext() {
+      if (disposed || !isVisible) return
+      if (isSoftwareGl) afterDraw(tick)
+      else frameId = requestAnimationFrame(tick)
+    }
+
     function tick() {
-      if (disposed) return
+      if (disposed || !isVisible) return
       const now = performance.now()
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000))
       lastTime = now
       updateFrame(dt)
       renderer.render(scene, camera)
-      if (isSoftwareGl) afterDraw(tick)
-      else frameId = requestAnimationFrame(tick)
+      scheduleNext()
     }
 
-    tick()
+    function startLoop() {
+      if (disposed || isVisible) return
+      isVisible = true
+      lastTime = performance.now()
+      tick()
+    }
+
+    function stopLoop() {
+      isVisible = false
+      cancelAnimationFrame(frameId)
+      clearTimeout(frameId)
+    }
+
+    // Only render WebGL when Our Craft is near or inside the viewport so Hero & Angled Showcase run at full 60fps
+    const io = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0]
+        if (!entry) return
+        if (entry.isIntersecting) startLoop()
+        else stopLoop()
+      },
+      { rootMargin: "250px 0px 250px 0px", threshold: 0 }
+    )
+    io.observe(mount)
+
+    // Paint one crisp initial frame immediately so first scroll entry has zero blank flash
+    updateFrame(0.016)
+    renderer.render(scene, camera)
 
     return () => {
       disposed = true
-      cancelAnimationFrame(frameId)
+      stopLoop()
+      io.disconnect()
       cancelAnimationFrame(resizeRaf)
-      clearTimeout(frameId)
       ro.disconnect()
       window.removeEventListener("pointermove", onPointerMove)
       mount.removeEventListener("pointerleave", onPointerLeave)

@@ -3,7 +3,6 @@
 import * as React from "react"
 import gsap from "gsap"
 import { ScrollTrigger } from "gsap/ScrollTrigger"
-import { ArrowUp, Flame } from "lucide-react"
 import Pizza3DScene from "./pizza-3d-scene"
 
 gsap.registerPlugin(ScrollTrigger)
@@ -12,48 +11,68 @@ export type CraftChapter = {
   id: string
   number: string
   label: string
-  title: string
-  description: string
-  spec: string
-  image: string
-  alt: string
+  lines: [string, string]
+  line: string
+  stop: number
+  /** Scroll range [start, end] for the smooth transition entering this chapter */
+  enterRange?: [number, number]
+  /** Chapter-matched warm radial halo illuminating behind the 3D Margherita */
+  glow: string
 }
 
 const CRAFT_CHAPTERS: CraftChapter[] = [
   {
     id: "dough",
     number: "01",
-    label: "Fermentation",
-    title: "72-Hour Dough",
-    description:
-      "Finely milled Caputo Tipo 00 flour hydrated with cool spring water and sea salt, rested slowly until airy bubbles form through every hand-stretched cornicione.",
-    spec: "72h Cold Rest · 68% Hydration",
-    image: "/src/assets/images/craft_dough_ferment_1797875561993.jpg",
-    alt: "Artisan Neapolitan pizza dough balls slow-fermenting in a flour-dusted wooden proofing box",
+    label: "Dough",
+    lines: ["72-Hour", "Dough."],
+    line: "Cold-rested Tipo 00 dough, airy and tender through every blister.",
+    stop: 0.18,
+    glow: "radial-gradient(52% 62% at 72% 52%, rgba(212, 158, 86, 0.25) 0%, rgba(112, 68, 28, 0.11) 46%, rgba(23, 17, 16, 0) 78%)",
   },
   {
     id: "sauce",
     number: "02",
-    label: "Volcanic Soil",
-    title: "San Marzano Sauce",
-    description:
-      "Sun-ripened DOP plum tomatoes grown beside Mount Vesuvius, hand-crushed raw with torn sweet basil, flaky sea salt, and first-press Sicilian olive oil.",
-    spec: "DOP Tomatoes · Crushed Raw",
-    image: "/src/assets/images/craft_san_marzano_1797875562761.jpg",
-    alt: "Hand-crushed San Marzano DOP tomatoes drizzled with olive oil and topped with fresh basil leaves",
+    label: "Sauce",
+    lines: ["San", "Marzano."],
+    line: "Volcanic DOP plum tomatoes, crushed raw with sweet basil and salt.",
+    stop: 0.40,
+    enterRange: [0.25, 0.39],
+    glow: "radial-gradient(52% 62% at 72% 52%, rgba(202, 52, 34, 0.28) 0%, rgba(108, 24, 18, 0.12) 48%, rgba(23, 17, 16, 0) 78%)",
+  },
+  {
+    id: "cheese",
+    number: "03",
+    label: "Cheese",
+    lines: ["Fior di", "Latte."],
+    line: "Whole-milk mozzarella pulled fresh daily and torn generously by hand.",
+    stop: 0.62,
+    enterRange: [0.47, 0.61],
+    glow: "radial-gradient(52% 62% at 72% 52%, rgba(228, 194, 134, 0.23) 0%, rgba(124, 92, 48, 0.10) 48%, rgba(23, 17, 16, 0) 78%)",
   },
   {
     id: "fire",
-    number: "03",
-    label: "Brick Dome",
-    title: "485°C Wood Fire",
-    description:
-      "Aged oak embers curl across our hand-laid brick dome, searing each layered pie directly on glowing stone for ninety seconds to lock in leopard-spotted char.",
-    spec: "485°C Hearth · 90s Bake",
-    image: "/src/assets/images/craft_wood_oven_1797875562225.jpg",
-    alt: "Blistered Neapolitan Margherita pizza lifted on a steel peel inside a roaring wood-fired brick oven",
+    number: "04",
+    label: "Fire",
+    lines: ["485°C", "Wood Fire."],
+    line: "Ninety seconds directly on glowing oak stone inside our brick dome.",
+    stop: 0.82,
+    enterRange: [0.68, 0.81],
+    glow: "radial-gradient(54% 64% at 72% 52%, rgba(232, 102, 28, 0.30) 0%, rgba(132, 40, 14, 0.14) 48%, rgba(23, 17, 16, 0) 78%)",
   },
 ]
+
+// Exact midpoints synced 1:1 with Pizza3DScene keyframes (0.18 / 0.40 / 0.62 / 0.82)
+const CHAPTER_THRESHOLDS = [0.29, 0.51, 0.72]
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const k = clamp01((x - edge0) / Math.max(0.0001, edge1 - edge0))
+  return k * k * (3 - 2 * k)
+}
 
 export type OurCraftSectionProps = {
   brand?: string
@@ -62,321 +81,417 @@ export type OurCraftSectionProps = {
   onBackToTop: () => void
 }
 
-export default function OurCraftSection({
-  brand = "NAPOLI FUOCO",
-  totalItems = 0,
-  onOrder,
-  onBackToTop,
-}: OurCraftSectionProps) {
-  const sectionRef = React.useRef<HTMLElement | null>(null)
-  const headingRef = React.useRef<HTMLDivElement | null>(null)
-  const chapterRefs = React.useRef<(HTMLElement | null)[]>([])
-  const imgRefs = React.useRef<(HTMLImageElement | null)[]>([])
-  const statsRef = React.useRef<HTMLDivElement | null>(null)
+export default function OurCraftSection(_props: OurCraftSectionProps) {
+  const trackRef = React.useRef<HTMLDivElement | null>(null)
+  const progressLineRef = React.useRef<HTMLDivElement | null>(null)
+
+  const glowLayerRefs = React.useRef<(HTMLDivElement | null)[]>([])
+  const numSlotRefs = React.useRef<(HTMLSpanElement | null)[]>([])
+  const chapterSlotRefs = React.useRef<(HTMLDivElement | null)[]>([])
+  const line1Refs = React.useRef<(HTMLSpanElement | null)[]>([])
+  const line2Refs = React.useRef<(HTMLSpanElement | null)[]>([])
+  const descRefs = React.useRef<(HTMLParagraphElement | null)[]>([])
 
   const scrollProgressRef = React.useRef(0)
+  const activeChapterRef = React.useRef(0)
+  const jumpTweenRef = React.useRef<gsap.core.Tween | null>(null)
+  const isJumpingRef = React.useRef(false)
+  const reducedMotionRef = React.useRef(false)
+
   const [activeChapter, setActiveChapter] = React.useState(0)
 
   React.useEffect(() => {
-    const root = sectionRef.current
-    if (!root) return
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)")
+    reducedMotionRef.current = mq.matches
+    const onChange = (e: MediaQueryListEvent) => {
+      reducedMotionRef.current = e.matches
+    }
+    mq.addEventListener("change", onChange)
+    return () => mq.removeEventListener("change", onChange)
+  }, [])
 
-    // Live DOM anchor timeline: 0.00 (entry) -> 0.25 (Ch.01 Dough) -> 0.50 (Ch.02 Sauce) -> 0.75 (Ch.03 Fire) -> 1.00 (CTA)
-    const updateLiveTimeline = () => {
-      const anchors = [
-        headingRef.current,
-        chapterRefs.current[0],
-        chapterRefs.current[1],
-        chapterRefs.current[2],
-        statsRef.current,
-      ]
-      if (anchors.some((el) => !el)) return
+  const syncVisuals = React.useCallback((pRaw: number) => {
+    const p = clamp01(pRaw)
+    const still = reducedMotionRef.current
+    scrollProgressRef.current = p
 
-      const focusY = window.innerHeight * 0.50
-      const centers = anchors.map((el) => {
-        const rect = el!.getBoundingClientRect()
-        return rect.top + rect.height * 0.5
-      })
+    // 1. Hairline GSAP-scrubbed progress bar
+    if (progressLineRef.current) {
+      progressLineRef.current.style.transform = `scaleX(${p.toFixed(4)})`
+    }
 
-      let p = 0
-      if (focusY <= centers[0]) {
-        p = 0
-      } else if (focusY >= centers[4]) {
-        p = 1
-      } else {
-        for (let i = 0; i < 4; i++) {
-          const y0 = centers[i]
-          const y1 = centers[i + 1]
-          if (focusY >= y0 && focusY <= y1) {
-            const local = (focusY - y0) / Math.max(1, y1 - y0)
-            p = (i + local) * 0.25
-            break
-          }
-        }
+    // 2. Active chapter state (strictly aligned with 3D keyframes)
+    let next = 0
+    if (p >= CHAPTER_THRESHOLDS[2]) next = 3
+    else if (p >= CHAPTER_THRESHOLDS[1]) next = 2
+    else if (p >= CHAPTER_THRESHOLDS[0]) next = 1
+
+    if (activeChapterRef.current !== next) {
+      activeChapterRef.current = next
+      setActiveChapter(next)
+    }
+
+    // 3. Continuous smooth transition weights per chapter
+    const enterW = CRAFT_CHAPTERS.map((ch, idx) => {
+      if (idx === 0 || !ch.enterRange) return 1
+      const [start, end] = ch.enterRange
+      if (still) return p >= (start + end) * 0.5 ? 1 : 0
+      return smoothstep(start, end, p)
+    })
+
+    for (let i = 0; i < CRAFT_CHAPTERS.length; i++) {
+      const wIn = enterW[i]
+      const wOut = i < CRAFT_CHAPTERS.length - 1 ? enterW[i + 1] : 0
+      const activeWeight = i === 0 ? 1 - wOut : wIn * (1 - wOut)
+
+      // Chapter-reactive warm hearth glow (GPU opacity only)
+      const glowEl = glowLayerRefs.current[i]
+      if (glowEl) glowEl.style.opacity = activeWeight.toFixed(3)
+
+      const slotEl = chapterSlotRefs.current[i]
+      const numEl = numSlotRefs.current[i]
+      const l1El = line1Refs.current[i]
+      const l2El = line2Refs.current[i]
+      const descEl = descRefs.current[i]
+
+      if (slotEl) {
+        slotEl.style.visibility = activeWeight > 0.004 ? "visible" : "hidden"
+        slotEl.style.pointerEvents = i === next ? "auto" : "none"
       }
 
-      scrollProgressRef.current = p
+      if (still) {
+        const op = i === next ? "1" : "0"
+        if (numEl) {
+          numEl.style.opacity = op
+          numEl.style.transform = "translate3d(0,0%,0)"
+        }
+        if (l1El) {
+          l1El.style.opacity = op
+          l1El.style.transform = "translate3d(0,0%,0)"
+        }
+        if (l2El) {
+          l2El.style.opacity = op
+          l2El.style.transform = "translate3d(0,0%,0)"
+        }
+        if (descEl) {
+          descEl.style.opacity = op
+          descEl.style.transform = "translate3d(0,0px,0)"
+        }
+      } else {
+        // Masked cinema title sweep: numeral + line 1 lead, line 2 trails smoothly, poetic one-liner settles last
+        const numIn = i === 0 ? 1 : smoothstep(0.05, 0.72, wIn)
+        const numOut = smoothstep(0.0, 0.62, wOut)
 
-      const nextChapter = p < 0.375 ? 0 : p < 0.625 ? 1 : 2
-      setActiveChapter((prev) => (prev === nextChapter ? prev : nextChapter))
+        const l1In = i === 0 ? 1 : smoothstep(0.10, 0.80, wIn)
+        const l1Out = smoothstep(0.04, 0.70, wOut)
+
+        const l2In = i === 0 ? 1 : smoothstep(0.20, 0.90, wIn)
+        const l2Out = smoothstep(0.12, 0.80, wOut)
+
+        const dIn = i === 0 ? 1 : smoothstep(0.32, 1.0, wIn)
+        const dOut = smoothstep(0.06, 0.68, wOut)
+
+        if (numEl) {
+          const yPct = (1 - numIn) * 108 - numOut * 108
+          numEl.style.opacity = (numIn * (1 - numOut)).toFixed(3)
+          numEl.style.transform = `translate3d(0,${yPct.toFixed(2)}%,0)`
+        }
+
+        if (l1El) {
+          const yPct = (1 - l1In) * 108 - l1Out * 108
+          l1El.style.opacity = (smoothstep(0.0, 0.45, l1In) * (1 - smoothstep(0.35, 1.0, l1Out))).toFixed(3)
+          l1El.style.transform = `translate3d(0,${yPct.toFixed(2)}%,0)`
+        }
+
+        if (l2El) {
+          const yPct = (1 - l2In) * 108 - l2Out * 108
+          l2El.style.opacity = (smoothstep(0.0, 0.45, l2In) * (1 - smoothstep(0.35, 1.0, l2Out))).toFixed(3)
+          l2El.style.transform = `translate3d(0,${yPct.toFixed(2)}%,0)`
+        }
+
+        if (descEl) {
+          const yPx = (1 - dIn) * 24 - dOut * 18
+          descEl.style.opacity = (dIn * (1 - dOut)).toFixed(3)
+          descEl.style.transform = `translate3d(0,${yPx.toFixed(2)}px,0)`
+        }
+      }
+    }
+  }, [])
+
+  React.useEffect(() => {
+    const track = trackRef.current
+    if (!track) return
+
+    const cancelJump = (e?: Event) => {
+      if (e?.target instanceof Element && e.target.closest("[data-craft-jump]")) {
+        return
+      }
+      if (jumpTweenRef.current) {
+        jumpTweenRef.current.kill()
+        jumpTweenRef.current = null
+      }
+      isJumpingRef.current = false
     }
 
     const ctx = gsap.context(() => {
-      ScrollTrigger.create({
-        trigger: root,
-        start: "top bottom",
-        end: "bottom top",
-        onUpdate: updateLiveTimeline,
-        onRefresh: updateLiveTimeline,
+      const st = ScrollTrigger.create({
+        trigger: track,
+        start: "top top",
+        end: "bottom bottom",
+        scrub: 0.4,
+        onUpdate: (self) => {
+          if (!isJumpingRef.current) syncVisuals(self.progress)
+        },
+        onRefresh: (self) => {
+          syncVisuals(self.progress)
+        },
       })
+      syncVisuals(st.progress)
+    }, track)
 
-      updateLiveTimeline()
+    window.addEventListener("wheel", cancelJump, { passive: true })
+    window.addEventListener("touchstart", cancelJump, { passive: true })
+    window.addEventListener("pointerdown", cancelJump, { passive: true })
 
-      if (reduced) return
+    return () => {
+      cancelJump()
+      window.removeEventListener("wheel", cancelJump)
+      window.removeEventListener("touchstart", cancelJump)
+      window.removeEventListener("pointerdown", cancelJump)
+      ctx.revert()
+    }
+  }, [syncVisuals])
 
-      if (headingRef.current) {
-        gsap.fromTo(
-          headingRef.current,
-          { opacity: 0, y: 34 },
-          {
-            opacity: 1,
-            y: 0,
-            duration: 0.85,
-            ease: "power3.out",
-            scrollTrigger: {
-              trigger: headingRef.current,
-              start: "top 86%",
-              toggleActions: "play none none reverse",
-            },
-          }
-        )
+  const jumpToChapter = React.useCallback(
+    (index: number) => {
+      const track = trackRef.current
+      const target = CRAFT_CHAPTERS[index]
+      if (!track || !target) return
+
+      const rect = track.getBoundingClientRect()
+      const trackTop = window.scrollY + rect.top
+      const scrollable = Math.max(1, track.offsetHeight - window.innerHeight)
+      const targetY = trackTop + scrollable * target.stop
+
+      if (jumpTweenRef.current) {
+        jumpTweenRef.current.kill()
+        jumpTweenRef.current = null
       }
 
-      chapterRefs.current.forEach((chapter, i) => {
-        if (!chapter) return
-        gsap.fromTo(
-          chapter,
-          { opacity: 0, y: 40 },
-          {
-            opacity: 1,
-            y: 0,
-            duration: 0.8,
-            ease: "power3.out",
-            scrollTrigger: {
-              trigger: chapter,
-              start: "top 88%",
-              toggleActions: "play none none reverse",
-            },
-          }
-        )
-
-        const img = imgRefs.current[i]
-        if (img) {
-          gsap.fromTo(
-            img,
-            { yPercent: -5, scale: 1.1 },
-            {
-              yPercent: 5,
-              scale: 1.1,
-              ease: "none",
-              scrollTrigger: {
-                trigger: chapter,
-                start: "top bottom",
-                end: "bottom top",
-                scrub: true,
-              },
-            }
-          )
-        }
-      })
-
-      if (statsRef.current) {
-        gsap.fromTo(
-          statsRef.current,
-          { opacity: 0, y: 26 },
-          {
-            opacity: 1,
-            y: 0,
-            duration: 0.72,
-            ease: "power2.out",
-            scrollTrigger: {
-              trigger: statsRef.current,
-              start: "top 90%",
-              toggleActions: "play none none reverse",
-            },
-          }
-        )
+      if (reducedMotionRef.current) {
+        isJumpingRef.current = false
+        window.scrollTo({ top: targetY, behavior: "auto" })
+        syncVisuals(target.stop)
+        return
       }
-    }, root)
 
-    return () => ctx.revert()
-  }, [])
+      const startY = window.scrollY
+      const dist = Math.abs(targetY - startY) / scrollable
+      const duration = Math.min(0.95, Math.max(0.42, 0.34 + dist * 0.65))
+
+      isJumpingRef.current = true
+      const proxy = { y: startY }
+      jumpTweenRef.current = gsap.to(proxy, {
+        y: targetY,
+        duration,
+        ease: "power3.inOut",
+        onUpdate: () => {
+          window.scrollTo(0, proxy.y)
+          const pNorm = clamp01((proxy.y - trackTop) / scrollable)
+          syncVisuals(pNorm)
+        },
+        onComplete: () => {
+          window.scrollTo(0, targetY)
+          syncVisuals(target.stop)
+          jumpTweenRef.current = null
+          isJumpingRef.current = false
+        },
+      })
+    },
+    [syncVisuals]
+  )
 
   return (
     <section
       id="our-craft"
-      ref={sectionRef}
-      className="relative z-10 w-full text-white overflow-x-clip"
-      style={{ backgroundColor: "#d10824" }}
+      className="relative z-10 w-full text-[#f5efe6] overflow-x-clip"
+      style={{ backgroundColor: "#171110" }}
       aria-labelledby="our-craft-heading"
     >
-      {/* FULL-BLEED UNOBSTRUCTED 3D STAGE — direct child stays pinned for the entire section scroll */}
-      <div className="sticky top-0 z-20 lg:z-0 h-[48svh] sm:h-[52svh] lg:h-[100svh] w-full pointer-events-none">
-        <Pizza3DScene
-          scrollProgressRef={scrollProgressRef}
-          fallbackImage="/src/assets/images/pizza_margherita_topdown_1797847361751.jpg"
-          className="w-full h-full"
-        />
+      <h2 id="our-craft-heading" className="sr-only">
+        Our Craft
+      </h2>
 
-        {/* Subtle mobile-only bottom blend into chapter prose */}
-        <div
-          className="lg:hidden pointer-events-none absolute inset-x-0 bottom-0 h-14"
-          style={{
-            background: "linear-gradient(180deg, rgba(209,8,36,0) 0%, #d10824 100%)",
-          }}
-          aria-hidden="true"
-        />
-      </div>
-
-      {/* LEFT EDITORIAL SCROLLING RAIL — pure uncluttered storytelling, no right-side controls */}
-      <div className="relative z-10 w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-14 xl:px-20 lg:-mt-[100svh] pointer-events-none">
-        <div className="w-full lg:w-[42%] lg:max-w-[520px] pt-10 sm:pt-14 lg:pt-28 pb-16 sm:pb-24 space-y-20 sm:space-y-28 lg:space-y-44">
-          {/* Editorial Section Header */}
-          <div
-            ref={headingRef}
-            className="pb-10 sm:pb-12 border-b border-white/22 pointer-events-auto"
-          >
-            <p className="font-display text-sm sm:text-[15px] font-bold tracking-[0.2em] uppercase text-white/85">
-              Fire, Flour &amp; Time
-            </p>
-            <h2
-              id="our-craft-heading"
-              className="mt-2 font-display text-6xl sm:text-7xl xl:text-[94px] font-black uppercase leading-[0.86] tracking-[-0.02em] text-[#f7f1e8]"
-            >
-              Our Craft
-            </h2>
-            <p className="mt-5 font-sans text-[15px] sm:text-base leading-relaxed text-white/90 max-w-[42ch]">
-              Scroll to separate every layer of our classic Margherita—from
-              blistered 72-hour dough and raw San Marzano tomatoes to roaring
-              oak embers.
-            </p>
-          </div>
-
-          {/* 3 Side-Scrolling Craft Chapters */}
-          {CRAFT_CHAPTERS.map((chapter, idx) => {
-            const isCurrent = activeChapter === idx
-            return (
-              <article
-                key={chapter.id}
+      {/* Pinned Minimal Cinema Track — Monumental Typography Left, Exploded 3D Margherita Right */}
+      <div ref={trackRef} className="relative w-full h-[430svh]">
+        <div className="sticky top-0 w-full h-[100svh] flex flex-col lg:block overflow-hidden">
+          {/* Chapter-reactive warm ambient hearth glow layers (GPU opacity only) */}
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
+            {CRAFT_CHAPTERS.map((chapter, idx) => (
+              <div
+                key={"glow-" + chapter.id}
                 ref={(el) => {
-                  chapterRefs.current[idx] = el
+                  glowLayerRefs.current[idx] = el
                 }}
-                className={
-                  "group relative pl-5 sm:pl-6 border-l-2 transition-colors duration-300 pointer-events-auto " +
-                  (isCurrent ? "border-[#f7f1e8]" : "border-white/22")
-                }
-              >
-                <div className="flex items-center gap-2 text-xs sm:text-[13px] font-display font-bold uppercase tracking-[0.16em] text-white/85">
-                  <span className="tabular-nums">{chapter.number}</span>
-                  <span aria-hidden="true">/</span>
-                  <span>{chapter.label}</span>
-                </div>
-
-                <h3 className="mt-2.5 font-display text-4xl sm:text-[46px] font-black uppercase leading-[0.92] tracking-[0.005em] text-[#f7f1e8]">
-                  {chapter.title}
-                </h3>
-
-                <p className="mt-3.5 font-sans text-[15px] leading-relaxed text-white/90 max-w-[44ch]">
-                  {chapter.description}
-                </p>
-
-                <div className="mt-6 relative aspect-[4/3] w-full overflow-hidden rounded-sm bg-[#4f030d] shadow-[0_18px_42px_rgba(0,0,0,0.34)]">
-                  <img
-                    ref={(el) => {
-                      imgRefs.current[idx] = el
-                    }}
-                    src={chapter.image}
-                    alt={chapter.alt}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover will-change-transform transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.13]"
-                  />
-                  <div
-                    className="pointer-events-none absolute inset-0"
-                    style={{
-                      background:
-                        "linear-gradient(180deg, rgba(0,0,0,0) 60%, rgba(45,4,10,0.4) 100%)",
-                    }}
-                    aria-hidden="true"
-                  />
-                </div>
-
-                <p className="mt-5 pt-3.5 border-t border-white/22 font-display text-[15px] font-bold uppercase tracking-[0.12em] text-white/95 tabular-nums">
-                  {chapter.spec}
-                </p>
-              </article>
-            )
-          })}
-
-          {/* Closing Metrics Strip & CTAs */}
-          <div
-            ref={statsRef}
-            className="pt-10 sm:pt-12 border-t border-white/22 space-y-8 pointer-events-auto"
-          >
-            <div className="grid grid-cols-3 gap-4 sm:gap-8">
-              <div>
-                <p className="font-display text-4xl sm:text-5xl font-black text-[#f7f1e8] leading-none tabular-nums">
-                  72h
-                </p>
-                <p className="mt-1.5 font-sans text-xs sm:text-sm text-white/80">
-                  Cold Fermentation
-                </p>
-              </div>
-              <div>
-                <p className="font-display text-4xl sm:text-5xl font-black text-[#f7f1e8] leading-none tabular-nums">
-                  485°C
-                </p>
-                <p className="mt-1.5 font-sans text-xs sm:text-sm text-white/80">
-                  Oak-Fired Stone
-                </p>
-              </div>
-              <div>
-                <p className="font-display text-4xl sm:text-5xl font-black text-[#f7f1e8] leading-none tabular-nums">
-                  90s
-                </p>
-                <p className="mt-1.5 font-sans text-xs sm:text-sm text-white/80">
-                  Blistered Bake
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3.5">
-              <button
-                type="button"
-                onClick={onOrder}
-                className="px-7 py-3 rounded-full bg-white text-[#1d0e0b] hover:bg-[#f7f1e8] font-display text-base sm:text-lg font-extrabold uppercase tracking-[0.1em] whitespace-nowrap shrink-0 cursor-pointer shadow-[0_10px_28px_rgba(0,0,0,0.28)] transition-transform duration-150 hover:scale-[1.03] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2"
-              >
-                {totalItems > 0 ? `Order Now (${totalItems})` : "Order Now"}
-              </button>
-              <button
-                type="button"
-                onClick={onBackToTop}
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-full border border-white/45 text-white hover:bg-white/12 hover:border-white font-display text-base font-bold uppercase tracking-[0.1em] whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2"
-              >
-                <ArrowUp className="w-4 h-4" />
-                Back to Pizzas
-              </button>
-            </div>
+                className="absolute inset-0 will-change-[opacity]"
+                style={{
+                  background: chapter.glow,
+                  opacity: idx === 0 ? 1 : 0,
+                }}
+              />
+            ))}
           </div>
 
-          {/* Quiet Footer */}
-          <footer className="pt-6 border-t border-white/15 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs sm:text-[13px] text-white/75 pointer-events-auto">
-            <span className="inline-flex items-center gap-2 font-display text-base font-black uppercase tracking-[0.08em] text-white/95">
-              <Flame className="w-4 h-4 text-[#ffd0a6]" />
-              {brand}
-            </span>
-            <span>Naples · Milan · Wood-Fired Daily</span>
-          </footer>
+          {/* Subtle cinema edge vignette */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-0"
+            style={{
+              background:
+                "radial-gradient(112% 96% at 50% 50%, rgba(0,0,0,0) 56%, rgba(8,5,4,0.48) 100%)",
+            }}
+          />
+
+          {/* Exploded 3D Margherita Stage */}
+          <div className="relative lg:absolute lg:inset-0 h-[40svh] sm:h-[44svh] lg:h-full w-full shrink-0 pointer-events-none z-0">
+            <Pizza3DScene
+              scrollProgressRef={scrollProgressRef}
+              fallbackImage="/src/assets/images/pizza_margherita_topdown_1797847361751.jpg"
+              className="w-full h-full"
+            />
+          </div>
+
+          {/* Minimal Monumental Left Editorial Column — Pure Scale, Masked GSAP Motion, Zero Clutter */}
+          <div className="relative z-10 flex-1 min-h-0 lg:flex-none lg:h-full w-full max-w-[1440px] mx-auto px-6 sm:px-10 lg:px-16 xl:px-20 flex flex-col justify-center lg:py-0 pb-8 lg:pb-0 pointer-events-none">
+            <div className="w-full lg:w-[46%] lg:max-w-[560px] pointer-events-auto">
+              {/* Quiet Eyebrow + Masked Giant Counter */}
+              <div className="flex items-center gap-3 mb-5 sm:mb-7">
+                <span aria-hidden="true" className="w-8 h-[1px] bg-[#e8b87d]/80" />
+                <span className="font-sans text-[12px] sm:text-[13px] font-semibold tracking-[0.18em] uppercase text-[#f5efe6]/70">
+                  Our Craft
+                </span>
+              </div>
+
+              <div className="flex items-baseline gap-3 mb-3 sm:mb-4" aria-live="polite">
+                <div className="relative h-[1.02em] w-[2.15ch] overflow-hidden font-display text-[clamp(3.2rem,5.2vw,4.7rem)] font-black leading-none tabular-nums text-[#e8b87d]">
+                  {CRAFT_CHAPTERS.map((chapter, idx) => (
+                    <span
+                      key={"num-" + chapter.id}
+                      ref={(el) => {
+                        numSlotRefs.current[idx] = el
+                      }}
+                      className="absolute left-0 top-0 block will-change-transform"
+                      style={{
+                        opacity: idx === 0 ? 1 : 0,
+                        transform: "translate3d(0,0%,0)",
+                      }}
+                    >
+                      {chapter.number}
+                    </span>
+                  ))}
+                </div>
+                <span className="font-display text-[clamp(1.2rem,1.9vw,1.65rem)] font-bold text-white/30 tabular-nums leading-none">
+                  / 04
+                </span>
+              </div>
+
+              {/* Monumental Masked Display Headline + Single Poetic Sentence */}
+              <div className="relative h-[220px] sm:h-[260px] lg:h-[clamp(245px,36svh,315px)]">
+                {CRAFT_CHAPTERS.map((chapter, idx) => (
+                  <div
+                    key={chapter.id}
+                    ref={(el) => {
+                      chapterSlotRefs.current[idx] = el
+                    }}
+                    aria-hidden={activeChapter !== idx}
+                    className="absolute inset-0 flex flex-col justify-start"
+                    style={{
+                      visibility: idx === 0 ? "visible" : "hidden",
+                    }}
+                  >
+                    <h3 className="font-display text-[clamp(2.9rem,6.4vw,6.2rem)] font-black uppercase leading-[0.84] tracking-[-0.025em] text-[#f5efe6]">
+                      <span className="block overflow-hidden pb-[0.04em]">
+                        <span
+                          ref={(el) => {
+                            line1Refs.current[idx] = el
+                          }}
+                          className="block will-change-transform"
+                          style={{
+                            opacity: idx === 0 ? 1 : 0,
+                            transform: "translate3d(0,0%,0)",
+                          }}
+                        >
+                          {chapter.lines[0]}
+                        </span>
+                      </span>
+                      <span className="block overflow-hidden pb-[0.06em]">
+                        <span
+                          ref={(el) => {
+                            line2Refs.current[idx] = el
+                          }}
+                          className="block will-change-transform"
+                          style={{
+                            opacity: idx === 0 ? 1 : 0,
+                            transform: "translate3d(0,0%,0)",
+                          }}
+                        >
+                          {chapter.lines[1]}
+                        </span>
+                      </span>
+                    </h3>
+
+                    <p
+                      ref={(el) => {
+                        descRefs.current[idx] = el
+                      }}
+                      className="mt-5 sm:mt-7 font-sans text-[15px] sm:text-[17px] leading-[1.52] text-[#f5efe6]/74 max-w-[34ch] will-change-transform"
+                      style={{
+                        opacity: idx === 0 ? 1 : 0,
+                        transform: "translate3d(0,0px,0)",
+                      }}
+                    >
+                      {chapter.line}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              {/* Single Hairline Scroll Progress Bar + Whisper-Quiet Clickable Chapter Steps */}
+              <div className="mt-4 sm:mt-6 w-full max-w-[380px]">
+                <div className="relative w-full h-[2px] bg-white/16 overflow-hidden rounded-full" aria-hidden="true">
+                  <div
+                    ref={progressLineRef}
+                    className="h-full w-full bg-[#e8b87d] origin-left will-change-transform"
+                    style={{ transform: "scaleX(0)" }}
+                  />
+                </div>
+
+                <nav aria-label="Pizza craft chapters" className="mt-2.5 flex items-center justify-between gap-2">
+                  {CRAFT_CHAPTERS.map((chapter, idx) => {
+                    const isActive = activeChapter === idx
+                    return (
+                      <button
+                        key={"jump-" + chapter.id}
+                        type="button"
+                        data-craft-jump="true"
+                        onClick={() => jumpToChapter(idx)}
+                        aria-current={isActive ? "step" : undefined}
+                        className={
+                          "min-h-[40px] px-1 inline-flex items-center gap-1.5 font-sans text-[12px] sm:text-[13px] cursor-pointer whitespace-nowrap transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-[#e8b87d] focus-visible:outline-offset-3 " +
+                          (isActive
+                            ? "font-semibold text-[#e8b87d]"
+                            : "font-normal text-white/44 hover:text-[#f5efe6]/90")
+                        }
+                      >
+                        <span className="tabular-nums">{chapter.number}</span>
+                        <span className="hidden sm:inline">{chapter.label}</span>
+                      </button>
+                    )
+                  })}
+                </nav>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>

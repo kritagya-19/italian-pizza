@@ -4,7 +4,15 @@ import * as React from "react"
 import gsap from "gsap"
 import { ScrollTrigger } from "gsap/ScrollTrigger"
 import { ArrowLeft, ArrowRight, Check, Flame, MapPin, Menu, Minus, Plus, X } from "lucide-react"
+import AngledPizzaShowcase from "./angled-pizza-showcase"
+import CheesePullSection from "./cheese-pull-section"
 import OurCraftSection from "./our-craft-section"
+import PizzaBuilderSection, { type CustomPizzaOrderPayload } from "./pizza-builder-section"
+import AperitivoPairingsSection from "./aperitivo-pairings-section"
+import HouseGallerySection from "./house-gallery-section"
+import VolcanicOriginSection from "./volcanic-origin-section"
+import EveningRitualSection from "./evening-ritual-section"
+import ParallaxFinaleSection from "./parallax-finale-section"
 
 gsap.registerPlugin(ScrollTrigger)
 
@@ -76,6 +84,14 @@ export function lerpAt(values: number[], p: number): number {
 export function photoOpacity(i: number, p: number): number {
   const base = Math.floor(p)
   return i === base ? 1 : i === base + 1 ? p - base : 0
+}
+
+/** Tight smoothstep crossfade keeps adjacent pizzas sharp with minimal ghosted overlap. */
+function crispPhotoOpacity(i: number, p: number): number {
+  const base = Math.floor(p)
+  if (i === base) return 1
+  if (i === base + 1) return smoothstep(0.28, 0.72, p - base)
+  return 0
 }
 
 export function scrollFor(i: number, n: number, start: number, end: number): number {
@@ -176,7 +192,7 @@ function getGarnishPieces(variant: FlavorSlide["garnish"]): GarnishPiece[] {
 }
 
 /** Real photorealistic floating culinary garnishes with per-piece scroll parallax depth. */
-function FloatingGarnish({
+const FloatingGarnish = React.memo(function FloatingGarnish({
   variant,
   registerPiece,
 }: {
@@ -193,6 +209,7 @@ function FloatingGarnish({
           ref={(el) => registerPiece(el, p)}
           src={p.src}
           alt=""
+          decoding="async"
           draggable={false}
           referrerPolicy="no-referrer"
           className="rfs-garnish-piece"
@@ -201,42 +218,112 @@ function FloatingGarnish({
             top: p.top,
             width: p.width,
             opacity: p.opacity ?? 1,
-            filter: p.blur
-              ? `drop-shadow(0 18px 22px rgba(0,0,0,.38)) blur(${p.blur}px)`
-              : "drop-shadow(0 14px 18px rgba(0,0,0,.34))",
             transform: `translate3d(0,0,0) rotate(${p.rotate}deg)${p.flipX ? " scaleX(-1)" : ""}`,
           }}
         />
       ))}
     </div>
   )
-}
+})
+
+/** Memoized below-the-fold acts so hero slide state changes never re-render heavy sections or Three.js. */
+const BelowFoldActs = React.memo(function BelowFoldActs({
+  slides,
+  brand,
+  cart,
+  totalItems,
+  onAddAngled,
+  onAddCustomPizza,
+  onOpenOrder,
+  onBackToTop,
+}: {
+  slides: FlavorSlide[]
+  brand: string
+  cart: Record<number, number>
+  totalItems: number
+  onAddAngled: (idx: number) => void
+  onAddCustomPizza: (payload: CustomPizzaOrderPayload) => void
+  onOpenOrder: () => void
+  onBackToTop: () => void
+}) {
+  return (
+    <>
+      {/* Act 2: Angled-Seam Editorial Pizza Showcase right above Our Craft */}
+      <AngledPizzaShowcase
+        slides={slides}
+        quantities={cart}
+        onAdd={onAddAngled}
+      />
+
+      {/* Act 3 Destination: Deep tomato crimson pinned 3D Our Craft section */}
+      <OurCraftSection
+        brand={brand}
+        totalItems={totalItems}
+        onOrder={onOpenOrder}
+        onBackToTop={onBackToTop}
+      />
+
+      {/* Act 4 Destination: Pinned Triple-Cheese Pull Experience */}
+      <CheesePullSection />
+
+      {/* Act 5 Destination: Light-Studio Interactive Pizza Builder */}
+      <PizzaBuilderSection
+        brand={brand}
+        totalItems={totalItems}
+        onAddCustomPizza={onAddCustomPizza}
+        onOpenOrder={onOpenOrder}
+        onBackToTop={onBackToTop}
+      />
+
+      {/* Act 6 Destination: Deep Olive-Basil Opposing Split-Screen Pairings */}
+      <AperitivoPairingsSection />
+
+      {/* Act 7 Destination: Warm Cream-Beige Pinned Horizontal Restaurant Gallery */}
+      <HouseGallerySection />
+
+      {/* Act 8 Destination: Deep San Marzano Crimson Center Aperture Origin Reveal */}
+      <VolcanicOriginSection />
+
+      {/* Act 9 Destination: Deep Espresso Full-Bleed Evening Ritual Curtain Reveals */}
+      <EveningRitualSection />
+
+      {/* Act 10 Destination: Deep Espresso 3D Parallax Closing Finale & Footer */}
+      <ParallaxFinaleSection
+        brand={brand}
+        totalItems={totalItems}
+        onOpenOrder={onOpenOrder}
+        onBackToTop={onBackToTop}
+      />
+    </>
+  )
+})
 
 const CSS =
   ".rfs-track{position:relative;width:100%}" +
   ".rfs-root{position:sticky;top:0;width:100%;overflow:hidden;container-type:size;color:#fff;outline:none;user-select:none}" +
   ".rfs-root:focus-visible{box-shadow:inset 0 0 0 2px rgba(255,255,255,.8)}" +
-  ".rfs-stage{position:absolute;inset:0;--u:min(1cqw,1.6cqh);perspective:1200px}" +
-  ".rfs-glow{position:absolute;inset:0;pointer-events:none;background:radial-gradient(72% 66% at 50% 56%,var(--rfs-glow,rgba(255,255,255,.18)) 0%,rgba(0,0,0,0) 74%)}" +
+  ".rfs-stage{position:absolute;inset:0;--u:min(1cqw,1.6cqh)}" +
+  ".rfs-bg-layer{position:absolute;inset:0;pointer-events:none;will-change:opacity;backface-visibility:hidden;-webkit-backface-visibility:hidden}" +
+  ".rfs-glow{position:absolute;inset:0;pointer-events:none}" +
   ".rfs-vignette{position:absolute;inset:0;pointer-events:none;background:radial-gradient(122% 96% at 50% 48%,rgba(0,0,0,0) 54%,rgba(0,0,0,.36) 100%)}" +
 
   /* Giant condensed headline behind the pizza — lifted cleanly below header */
   ".rfs-hero-band{position:absolute;left:0;right:0;top:clamp(4.15rem,7.8cqh,4.95rem);display:flex;flex-direction:column;align-items:center;pointer-events:none;z-index:2;padding-inline:clamp(12px,2.5cqw,36px)}" +
   ".rfs-kicker-stack{display:grid;place-items:center;margin-bottom:2px}" +
-  ".rfs-kicker{grid-area:1/1;margin:0;font-family:var(--font-display);font-size:clamp(12px,1.05cqw,15px);font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:rgba(255,255,255,.9);white-space:nowrap;will-change:opacity,transform}" +
+  ".rfs-kicker{grid-area:1/1;margin:0;font-family:var(--font-display);font-size:clamp(12px,1.05cqw,15px);font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:rgba(255,255,255,.94);white-space:nowrap;will-change:opacity,transform;backface-visibility:hidden;-webkit-backface-visibility:hidden}" +
   ".rfs-word-stack{display:grid;place-items:center;width:100%}" +
-  ".rfs-word{grid-area:1/1;margin:0;width:100%;text-align:center;font-family:var(--font-display);font-size:clamp(4.6rem,18.6cqw,19rem);font-weight:900;line-height:.86;letter-spacing:-.02em;text-transform:uppercase;color:#f7f1e8;white-space:nowrap;text-shadow:0 10px 42px rgba(0,0,0,.22);transform-origin:center top;transform:scaleY(1.14);will-change:opacity,transform}" +
+  ".rfs-word{grid-area:1/1;margin:0;width:100%;text-align:center;font-family:var(--font-display);font-size:clamp(4.6rem,18.6cqw,19rem);font-weight:900;line-height:.86;letter-spacing:-.02em;text-transform:uppercase;color:#f7f1e8;white-space:nowrap;text-shadow:0 10px 36px rgba(0,0,0,.22);transform-origin:center top;transform:translate3d(0,0,0) scaleY(1.14);will-change:opacity,transform;backface-visibility:hidden;-webkit-backface-visibility:hidden}" +
 
   /* Center rotating Neapolitan pizza wheel — huge & gently overlapping bottom of headline */
-  ".rfs-wheel{position:absolute;left:50%;top:calc(100% - var(--u) * 3.1);width:0;height:0;z-index:4;will-change:transform;transform-style:preserve-3d}" +
+  ".rfs-wheel{position:absolute;left:50%;top:calc(100% - var(--u) * 3.1);width:0;height:0;z-index:4;will-change:transform}" +
   ".rfs-cake{position:absolute;left:calc(var(--u) * -39);top:calc(var(--u) * -39);width:calc(var(--u) * 78);height:calc(var(--u) * 78);border-radius:50%;overflow:hidden;" +
-  "box-shadow:0 calc(var(--u) * -1.4) calc(var(--u) * 5.2) rgba(0,0,0,.48),0 0 0 calc(var(--u) * .22) rgba(255,255,255,.12);will-change:transform;background:#1a0d0b}" +
-  ".rfs-cake>img{position:absolute;inset:0;width:100%;height:100%;max-width:none;border-radius:50%;object-fit:cover;transform-origin:center center;will-change:opacity}" +
+  "box-shadow:0 calc(var(--u) * -1.4) calc(var(--u) * 5.2) rgba(0,0,0,.48),0 0 0 calc(var(--u) * .22) rgba(255,255,255,.12);background:#1a0d0b;will-change:transform;backface-visibility:hidden;-webkit-backface-visibility:hidden;transform-origin:center center}" +
+  ".rfs-cake>img{position:absolute;inset:0;width:100%;height:100%;max-width:none;border-radius:50%;object-fit:cover;transform-origin:center center;will-change:opacity;backface-visibility:hidden;-webkit-backface-visibility:hidden}" +
 
   /* Real floating botanical garnish layer — above headline & framing the crust */
   ".rfs-garnish-layer{position:absolute;inset:0;pointer-events:none;z-index:5}" +
   ".rfs-garnish{position:absolute;inset:0;will-change:opacity}" +
-  ".rfs-garnish-piece{position:absolute;height:auto;pointer-events:none;will-change:transform;transform-origin:center center}" +
+  ".rfs-garnish-piece{position:absolute;height:auto;pointer-events:none;transform-origin:center center;backface-visibility:hidden;-webkit-backface-visibility:hidden}" +
 
   /* Left editorial rail */
   ".rfs-left{position:absolute;left:clamp(18px,3.2cqw,52px);bottom:clamp(32px,7cqh,68px);width:clamp(195px,19.5cqw,265px);z-index:6;display:flex;flex-direction:column;gap:clamp(10px,1.5cqh,16px);text-shadow:0 2px 16px rgba(0,0,0,.52)}" +
@@ -266,8 +353,8 @@ const CSS =
   ".rfs-topping-row:last-child{border-bottom:1px solid rgba(255,255,255,.24)}" +
   ".rfs-topping-mark{width:5px;height:5px;border-radius:50%;background:rgba(255,255,255,.78);flex-shrink:0}" +
 
-  /* Circular arrow buttons */
-  ".rfs-nav{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;border:1.5px solid rgba(255,255,255,.65);color:#fff;background:rgba(0,0,0,.22);backdrop-filter:blur(8px);cursor:pointer;transition:background-color 180ms ease,border-color 180ms ease,transform 180ms ease}" +
+  /* Circular arrow buttons (no live backdrop-filter blur over rotating full-res pizzas) */
+  ".rfs-nav{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;border:1.5px solid rgba(255,255,255,.72);color:#fff;background:rgba(0,0,0,.34);cursor:pointer;transition:background-color 180ms ease,border-color 180ms ease,transform 180ms ease}" +
   ".rfs-nav:hover:not(:disabled){background:rgba(255,255,255,.24);border-color:#fff;transform:scale(1.05)}" +
   ".rfs-nav:disabled{opacity:.35;cursor:not-allowed}" +
   ".rfs-nav:focus-visible{outline:2px solid #fff;outline-offset:3px}" +
@@ -316,12 +403,14 @@ export default function RotatingFlavorSlider({
   const [activeSheet, setActiveSheet] = React.useState<SheetKind>(null)
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false)
   const [cart, setCart] = React.useState<Record<number, number>>({})
+  const [customCart, setCustomCart] = React.useState<(CustomPizzaOrderPayload & { qty: number })[]>([])
   const [orderPlaced, setOrderPlaced] = React.useState(false)
 
   const track = React.useRef<HTMLDivElement | null>(null)
   const root = React.useRef<HTMLElement | null>(null)
   const headerRef = React.useRef<HTMLElement | null>(null)
   const glowRef = React.useRef<HTMLDivElement | null>(null)
+  const bgLayers = React.useRef<(HTMLDivElement | null)[]>([])
   const vignetteRef = React.useRef<HTMLDivElement | null>(null)
   const wheelEl = React.useRef<HTMLDivElement | null>(null)
   const cake = React.useRef<HTMLDivElement | null>(null)
@@ -338,6 +427,12 @@ export default function RotatingFlavorSlider({
   const reduced = React.useRef(false)
   const last = React.useRef(0)
   const lastProgress = React.useRef(0)
+  const targetProgressRef = React.useRef(0)
+  const displayProgressRef = React.useRef(0)
+  const targetIndexRef = React.useRef(0)
+  const isProgrammaticScrollRef = React.useRef(false)
+  const jumpTweenRef = React.useRef<gsap.core.Tween | null>(null)
+  const applyRef = React.useRef<((tRaw: number) => void) | null>(null)
   const changed = React.useRef(onChange)
   changed.current = onChange
 
@@ -347,126 +442,179 @@ export default function RotatingFlavorSlider({
 
   React.useEffect(() => {
     if (!n || !track.current || !root.current) return
-    const bgMixers = slides.map((s, i) => gsap.utils.interpolate(s.color, slides[Math.min(i + 1, n - 1)].color))
-    const glowMixers = slides.map((s, i) =>
-      gsap.utils.interpolate(s.glow ?? s.color, slides[Math.min(i + 1, n - 1)].glow ?? slides[Math.min(i + 1, n - 1)].color)
-    )
-    const returnBgMix = gsap.utils.interpolate(slides[n - 1].color, slides[0].color)
-    const returnGlowMix = gsap.utils.interpolate(
-      slides[n - 1].glow ?? slides[n - 1].color,
-      slides[0].glow ?? slides[0].color
-    )
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)")
     reduced.current = mq.matches
+
+    let inPortalState: boolean | null = null
+    let shadowHidden: boolean | null = null
+    let cachedRootH = window.innerHeight
+    let cachedWheelRestY = 0
+    let cachedFullScale = 2.6
+
+    const measureHero = () => {
+      const rootEl = root.current
+      if (!rootEl) return
+      const rootW = rootEl.clientWidth || window.innerWidth
+      const rootH = rootEl.clientHeight || window.innerHeight
+      cachedRootH = rootH
+      cachedWheelRestY = wheelEl.current ? wheelEl.current.offsetTop : rootH * 0.96
+      const baseDiam = cake.current?.offsetWidth || Math.min(rootW, rootH) * 0.78
+      cachedFullScale = (Math.hypot(rootW, rootH) * 1.18) / Math.max(1, baseDiam)
+    }
+    measureHero()
 
     const apply = (tRaw: number) => {
       const t = clamp(tRaw, 0, 1)
       lastProgress.current = t
       const still = reduced.current
-      const rootEl = root.current!
       const isPortal = t > slideEnd
 
       if (!isPortal) {
-        // ACT 1: 5-pizza rotating showcase
+        // ACT 1: 5-pizza rotating showcase — pure GPU opacity crossfades (zero --rfs-glow style recalc!)
         const p = slideEnd > 0 ? clamp((t / slideEnd) * (n - 1), 0, n - 1) : 0
         const base = clamp(Math.floor(p), 0, n - 1)
         const local = p - base
-        const currentBg = bgMixers[base](local)
-        rootEl.style.backgroundColor = currentBg
-        rootEl.style.setProperty("--rfs-glow", glowMixers[base](local))
-        document.body.style.backgroundColor = currentBg
 
-        if (glowRef.current) glowRef.current.style.opacity = "1"
-        if (vignetteRef.current) vignetteRef.current.style.opacity = "1"
-        if (wheelEl.current) wheelEl.current.style.transform = "translate3d(0,0,0)"
+        if (inPortalState !== false) {
+          inPortalState = false
+          if (glowRef.current) glowRef.current.style.opacity = "1"
+          if (vignetteRef.current) vignetteRef.current.style.opacity = "1"
+          if (wheelEl.current) wheelEl.current.style.transform = "translate3d(0,0,0)"
+          if (headerRef.current) {
+            headerRef.current.style.opacity = "1"
+            headerRef.current.style.transform = "translate3d(0,0,0)"
+            headerRef.current.style.pointerEvents = "auto"
+          }
+          if (leftRail.current) {
+            leftRail.current.style.opacity = "1"
+            leftRail.current.style.transform = "translate3d(0,0,0)"
+            leftRail.current.style.pointerEvents = "auto"
+          }
+          if (rightRail.current) {
+            rightRail.current.style.opacity = "1"
+            rightRail.current.style.transform = "translate3d(0,0,0)"
+            rightRail.current.style.pointerEvents = "auto"
+          }
+        }
+
         if (cake.current) {
-          cake.current.style.transform = "rotate(" + (still ? 0 : p * turn).toFixed(2) + "deg) scale(1)"
-          cake.current.style.boxShadow =
-            "0 calc(var(--u) * -1.4) calc(var(--u) * 5.2) rgba(0,0,0,.48),0 0 0 calc(var(--u) * .22) rgba(255,255,255,.12)"
-        }
-        if (headerRef.current) {
-          headerRef.current.style.opacity = "1"
-          headerRef.current.style.transform = "translate3d(0,0,0)"
-          headerRef.current.style.pointerEvents = "auto"
-        }
-        if (leftRail.current) {
-          leftRail.current.style.opacity = "1"
-          leftRail.current.style.transform = "translate3d(0,0,0)"
-          leftRail.current.style.pointerEvents = "auto"
-        }
-        if (rightRail.current) {
-          rightRail.current.style.opacity = "1"
-          rightRail.current.style.transform = "translate3d(0,0,0)"
-          rightRail.current.style.pointerEvents = "auto"
+          cake.current.style.transform =
+            "translate3d(0,0,0) rotate(" + (still ? 0 : p * turn).toFixed(2) + "deg) scale(1)"
+          if (shadowHidden !== false) {
+            shadowHidden = false
+            cake.current.style.boxShadow =
+              "0 calc(var(--u) * -1.4) calc(var(--u) * 5.2) rgba(0,0,0,.48),0 0 0 calc(var(--u) * .22) rgba(255,255,255,.12)"
+          }
         }
 
         for (let i = 0; i < n; i++) {
+          const bg = bgLayers.current[i]
+          if (bg) {
+            const bgOp = i === base ? 1 : i === base + 1 ? smoothstep(0.24, 0.76, local) : 0
+            bg.style.opacity = bgOp.toFixed(3)
+            bg.style.visibility = bgOp > 0.004 ? "visible" : "hidden"
+          }
           const d = p - i
           const a = Math.abs(d)
           const clamped = clamp(d, -1, 1)
           const ac = Math.abs(clamped)
 
           const ph = photos.current[i]
-          if (ph) ph.style.opacity = String(photoOpacity(i, p))
+          if (ph) {
+            const op = crispPhotoOpacity(i, p)
+            ph.style.opacity = op.toFixed(3)
+            ph.style.visibility = op > 0.004 ? "visible" : "hidden"
+          }
 
           const wd = words.current[i]
           if (wd) {
-            const sc = 1 - ac * 0.04
-            wd.style.opacity = String(Math.max(0, 1 - a * 1.45))
-            wd.style.transform = still
-              ? "scaleY(1.14)"
-              : "translateY(" + (-clamped * 28).toFixed(2) + "px) scale(" + sc.toFixed(4) + "," + (sc * 1.14).toFixed(4) + ")"
-            wd.style.visibility = a < 0.85 ? "visible" : "hidden"
+            if (a < 0.56) {
+              const wordOp = 1 - smoothstep(0.18, 0.48, a)
+              wd.style.opacity = wordOp.toFixed(3)
+              wd.style.transform = still
+                ? "translate3d(0,0,0) scaleY(1.14)"
+                : "translate3d(0," + (-clamped * 22).toFixed(1) + "px,0) scaleY(1.14)"
+              wd.style.visibility = wordOp > 0.004 ? "visible" : "hidden"
+            } else {
+              wd.style.opacity = "0"
+              wd.style.visibility = "hidden"
+            }
           }
 
           const kk = kickers.current[i]
           if (kk) {
-            kk.style.opacity = String(Math.max(0, 1 - a * 1.7))
-            kk.style.transform = still ? "none" : "translateY(" + (-clamped * 14).toFixed(2) + "px)"
-            kk.style.visibility = a < 0.7 ? "visible" : "hidden"
+            if (a < 0.52) {
+              const kOp = 1 - smoothstep(0.18, 0.46, a)
+              kk.style.opacity = kOp.toFixed(3)
+              kk.style.transform = still ? "translate3d(0,0,0)" : "translate3d(0," + (-clamped * 12).toFixed(1) + "px,0)"
+              kk.style.visibility = kOp > 0.004 ? "visible" : "hidden"
+            } else {
+              kk.style.opacity = "0"
+              kk.style.visibility = "hidden"
+            }
           }
 
           const cp = copies.current[i]
           if (cp) {
-            cp.style.opacity = String(Math.max(0, 1 - a * 1.8))
-            cp.style.transform = still ? "none" : "translateY(" + (-clamped * 18).toFixed(2) + "px)"
-            cp.style.visibility = a < 0.7 ? "visible" : "hidden"
+            if (a < 0.52) {
+              const cOp = 1 - smoothstep(0.18, 0.46, a)
+              cp.style.opacity = cOp.toFixed(3)
+              cp.style.transform = still ? "translate3d(0,0,0)" : "translate3d(0," + (-clamped * 14).toFixed(1) + "px,0)"
+              cp.style.visibility = cOp > 0.004 ? "visible" : "hidden"
+            } else {
+              cp.style.opacity = "0"
+              cp.style.visibility = "hidden"
+            }
           }
 
           const tp = toppings.current[i]
           if (tp) {
-            tp.style.opacity = String(Math.max(0, 1 - a * 1.8))
-            tp.style.transform = still ? "none" : "translateY(" + (clamped * 16).toFixed(2) + "px)"
-            tp.style.visibility = a < 0.7 ? "visible" : "hidden"
+            if (a < 0.52) {
+              const tOp = 1 - smoothstep(0.18, 0.46, a)
+              tp.style.opacity = tOp.toFixed(3)
+              tp.style.transform = still ? "translate3d(0,0,0)" : "translate3d(0," + (clamped * 12).toFixed(1) + "px,0)"
+              tp.style.visibility = tOp > 0.004 ? "visible" : "hidden"
+            } else {
+              tp.style.opacity = "0"
+              tp.style.visibility = "hidden"
+            }
           }
 
           const gr = garnishes.current[i]
           if (gr) {
-            gr.style.opacity = String(Math.max(0, 1 - ac * 1.35))
-            gr.style.visibility = ac < 0.85 ? "visible" : "hidden"
+            if (ac < 0.6) {
+              const gOp = 1 - smoothstep(0.2, 0.54, ac)
+              gr.style.opacity = gOp.toFixed(3)
+              gr.style.visibility = gOp > 0.004 ? "visible" : "hidden"
+            } else {
+              gr.style.opacity = "0"
+              gr.style.visibility = "hidden"
+            }
           }
 
           const pcs = garnishPieces.current[i]
-          if (pcs) {
+          if (pcs && ac < 0.58) {
             for (let k = 0; k < pcs.length; k++) {
               const { el, piece } = pcs[k]
               if (still) {
                 el.style.transform = `translate3d(0,0,0) rotate(${piece.rotate}deg)${piece.flipX ? " scaleX(-1)" : ""}`
               } else {
-                const dy = (-clamped * 64 * piece.depth).toFixed(2)
-                const rot = (piece.rotate + clamped * piece.spin).toFixed(2)
-                const sc = (1 - ac * 0.06).toFixed(4)
-                el.style.transform = `translate3d(0,${dy}px,0) rotate(${rot}deg) scale(${piece.flipX ? -Number(sc) : sc},${sc})`
+                const dy = (-clamped * 54 * piece.depth).toFixed(1)
+                const rot = (piece.rotate + clamped * piece.spin).toFixed(1)
+                el.style.transform = `translate3d(0,${dy}px,0) rotate(${rot}deg)${piece.flipX ? " scaleX(-1)" : ""}`
               }
             }
           }
         }
 
-        const now = Math.round(p)
-        if (now !== last.current) {
-          last.current = now
-          setActive(now)
-          changed.current?.(now)
+        if (!isProgrammaticScrollRef.current) {
+          const now = Math.round(p)
+          targetIndexRef.current = now
+          if (now !== last.current) {
+            last.current = now
+            setActive(now)
+            changed.current?.(now)
+          }
         }
       } else {
         // ACT 2: Margherita returns -> hero exits -> full-screen zoom holds steady into 3D Our Craft
@@ -481,21 +629,27 @@ export default function RotatingFlavorSlider({
         const edgeFade = 1 - smoothstep(0.26, 0.72, u)
         const zoom = still ? 0 : smoothstep(0.26, 0.88, u)
 
-        // Blend background seamlessly into pure flat #d10824 crimson (zero seam into Our Craft)
-        const currentBg = returnBgMix(ret)
-        rootEl.style.backgroundColor = currentBg
-        rootEl.style.setProperty("--rfs-glow", returnGlowMix(ret))
-        document.body.style.backgroundColor = currentBg
+        // Blend background seamlessly into pure flat #d10824 crimson via GPU opacity (zero paint storm)
+        inPortalState = true
         if (glowRef.current) glowRef.current.style.opacity = String(edgeFade)
         if (vignetteRef.current) vignetteRef.current.style.opacity = String(edgeFade)
+
+        for (let i = 0; i < n; i++) {
+          const bg = bgLayers.current[i]
+          if (bg) {
+            const bgOp = i === 0 ? ret : i === n - 1 ? 1 - ret : 0
+            bg.style.opacity = bgOp.toFixed(4)
+            bg.style.visibility = bgOp > 0.002 ? "visible" : "hidden"
+          }
+        }
 
         // Cross-fade pizza image back to Margherita (index 0)
         for (let i = 0; i < n; i++) {
           const ph = photos.current[i]
           if (ph) {
-            if (i === 0) ph.style.opacity = String(ret)
-            else if (i === n - 1) ph.style.opacity = String(1 - ret)
-            else ph.style.opacity = "0"
+            const op = i === 0 ? ret : i === n - 1 ? 1 - ret : 0
+            ph.style.opacity = op.toFixed(4)
+            ph.style.visibility = op > 0.002 ? "visible" : "hidden"
           }
 
           // Hero headlines & kickers
@@ -503,13 +657,12 @@ export default function RotatingFlavorSlider({
           if (wd) {
             if (i === n - 1) {
               wd.style.opacity = String(marinaraOut)
-              wd.style.transform = still ? "scaleY(1.14)" : `translateY(${(-u * 120).toFixed(1)}px) scaleY(1.14)`
+              wd.style.transform = still ? "translate3d(0,0,0) scaleY(1.14)" : `translate3d(0,${(-u * 120).toFixed(1)}px,0) scaleY(1.14)`
               wd.style.visibility = marinaraOut > 0.01 ? "visible" : "hidden"
             } else if (i === 0) {
               const drift = still ? 0 : -(smoothstep(0.28, 0.52, u) * 70)
-              const sc = still ? 1 : 1 + smoothstep(0.28, 0.52, u) * 0.08
               wd.style.opacity = String(margheritaWordOp)
-              wd.style.transform = `translateY(${drift.toFixed(1)}px) scale(${sc.toFixed(4)},${(sc * 1.14).toFixed(4)})`
+              wd.style.transform = `translate3d(0,${drift.toFixed(1)}px,0) scaleY(1.14)`
               wd.style.visibility = margheritaWordOp > 0.01 ? "visible" : "hidden"
             } else {
               wd.style.opacity = "0"
@@ -603,61 +756,124 @@ export default function RotatingFlavorSlider({
           headerRef.current.style.pointerEvents = headerFade < 0.15 ? "none" : "auto"
         }
 
-        // Lift Margherita to viewport center & zoom edge-to-edge — hold FULL-SCREEN cleanly (no shrink, no slide right)
+        // Lift Margherita to viewport center & zoom edge-to-edge using cached dimensions (zero forced reflow)
         if (wheelEl.current && cake.current) {
-          const rootW = rootEl.clientWidth || window.innerWidth
-          const rootH = rootEl.clientHeight || window.innerHeight
-          const wheelRestY = wheelEl.current.offsetTop
-          const baseDiam = cake.current.offsetWidth || Math.min(rootW, rootH) * 0.78
-          const fullScale = (Math.hypot(rootW, rootH) * 1.18) / Math.max(1, baseDiam)
-          const liftY = (rootH * 0.5 - wheelRestY) * zoom
-          const scaleNow = 1 + (fullScale - 1) * zoom
+          const liftY = (cachedRootH * 0.5 - cachedWheelRestY) * zoom
+          const scaleNow = 1 + (cachedFullScale - 1) * zoom
           const rotNow = still ? 0 : (n - 1) * turn + ret * 26 + zoom * 54
 
           wheelEl.current.style.transform = `translate3d(0,${liftY.toFixed(2)}px,0)`
-          cake.current.style.transform = `rotate(${rotNow.toFixed(2)}deg) scale(${scaleNow.toFixed(4)})`
-          cake.current.style.boxShadow =
-            zoom > 0.12
+          cake.current.style.transform = `translate3d(0,0,0) rotate(${rotNow.toFixed(2)}deg) scale(${scaleNow.toFixed(4)})`
+          const hideShadow = zoom > 0.12
+          if (shadowHidden !== hideShadow) {
+            shadowHidden = hideShadow
+            cake.current.style.boxShadow = hideShadow
               ? "none"
               : "0 calc(var(--u) * -1.4) calc(var(--u) * 5.2) rgba(0,0,0,.48),0 0 0 calc(var(--u) * .22) rgba(255,255,255,.12)"
+          }
         }
 
-        if (last.current !== 0 && ret > 0.5) {
+        if (!isProgrammaticScrollRef.current && last.current !== 0 && ret > 0.5) {
           last.current = 0
+          targetIndexRef.current = 0
           setActive(0)
         }
       }
+    }
+    applyRef.current = apply
+
+    const cancelJump = (e?: Event) => {
+      if (e?.target instanceof Element && e.target.closest(".rfs-nav, .rfs-thumb, header button")) {
+        return
+      }
+      if (jumpTweenRef.current) {
+        jumpTweenRef.current.kill()
+        jumpTweenRef.current = null
+      }
+      if (isProgrammaticScrollRef.current) {
+        isProgrammaticScrollRef.current = false
+        const stNow = trigger.current
+        if (stNow && stNow.progress <= slideEnd) {
+          const pNow = slideEnd > 0 ? clamp((stNow.progress / slideEnd) * (n - 1), 0, n - 1) : 0
+          const idxNow = Math.round(pNow)
+          targetIndexRef.current = idxNow
+          if (idxNow !== last.current) {
+            last.current = idxNow
+            setActive(idxNow)
+            changed.current?.(idxNow)
+          }
+        }
+      }
+    }
+
+    // Smooth frame-rate-independent ticker damping keeps wheel scroll silky with zero stepped blur
+    const onTick = (_time: number, deltaMs: number) => {
+      if (isProgrammaticScrollRef.current) return
+      const target = targetProgressRef.current
+      const cur = displayProgressRef.current
+      const diff = target - cur
+      if (Math.abs(diff) < 0.00015) {
+        if (cur !== target) {
+          displayProgressRef.current = target
+          apply(target)
+        }
+        return
+      }
+      if (reduced.current) {
+        displayProgressRef.current = target
+        apply(target)
+        return
+      }
+      const dt = Math.min(0.05, Math.max(0.001, deltaMs / 1000))
+      const factor = 1 - Math.exp(-34 * dt)
+      const next = cur + diff * factor
+      displayProgressRef.current = next
+      apply(next)
     }
 
     const st = ScrollTrigger.create({
       trigger: track.current,
       start: "top top",
       end: "bottom bottom",
-      snap:
-        reduced.current || n < 2
-          ? undefined
-          : {
-              snapTo: (value: number) => {
-                if (value >= slideEnd - 0.01) return value
-                const slideIdx = Math.round((value / slideEnd) * (n - 1))
-                return (clamp(slideIdx, 0, n - 1) / (n - 1)) * slideEnd
-              },
-              duration: { min: 0.25, max: 0.6 },
-              delay: 0.08,
-              ease: "power2.inOut",
-            },
-      onUpdate: (self) => apply(self.progress),
-      onRefresh: (self) => apply(self.progress),
+      onUpdate: (self) => {
+        targetProgressRef.current = self.progress
+        if (reduced.current) {
+          displayProgressRef.current = self.progress
+          apply(self.progress)
+        }
+      },
+      onRefresh: (self) => {
+        measureHero()
+        targetProgressRef.current = self.progress
+        displayProgressRef.current = self.progress
+        apply(self.progress)
+      },
     })
     trigger.current = st
+    targetProgressRef.current = st.progress
+    displayProgressRef.current = st.progress
     apply(st.progress)
+    gsap.ticker.add(onTick)
+
+    // User wheel/touch/pointer input always cancels any programmatic button jump immediately
+    window.addEventListener("wheel", cancelJump, { passive: true })
+    window.addEventListener("touchstart", cancelJump, { passive: true })
+    window.addEventListener("pointerdown", cancelJump, { passive: true })
 
     const onMq = () => {
       reduced.current = mq.matches
+      targetProgressRef.current = st.progress
+      displayProgressRef.current = st.progress
       apply(st.progress)
     }
     mq.addEventListener("change", onMq)
     return () => {
+      cancelJump()
+      applyRef.current = null
+      gsap.ticker.remove(onTick)
+      window.removeEventListener("wheel", cancelJump)
+      window.removeEventListener("touchstart", cancelJump)
+      window.removeEventListener("pointerdown", cancelJump)
       mq.removeEventListener("change", onMq)
       st.kill()
       trigger.current = null
@@ -680,24 +896,78 @@ export default function RotatingFlavorSlider({
     const st = trigger.current
     if (!st) return
     const to = clamp(i, 0, n - 1)
+    const span = Math.max(1, st.end - st.start)
     const targetProgress = n > 1 ? (to / (n - 1)) * slideEnd : 0
-    const y = st.start + (st.end - st.start) * targetProgress
-    window.scrollTo({ top: y, behavior: reduced.current ? "auto" : "smooth" })
+    const targetY = st.start + span * targetProgress
+
+    // Update target immediately so rapid Prev/Next clicks step cleanly without stale React state
+    targetIndexRef.current = to
+    if (last.current !== to) {
+      last.current = to
+      setActive(to)
+      changed.current?.(to)
+    }
+
+    if (jumpTweenRef.current) {
+      jumpTweenRef.current.kill()
+      jumpTweenRef.current = null
+    }
+
+    if (reduced.current) {
+      isProgrammaticScrollRef.current = false
+      window.scrollTo({ top: targetY, behavior: "auto" })
+      targetProgressRef.current = targetProgress
+      displayProgressRef.current = targetProgress
+      applyRef.current?.(targetProgress)
+      return
+    }
+
+    const startY = window.scrollY
+    const distSlides = Math.abs(targetY - startY) / Math.max(1, (span * slideEnd) / Math.max(1, n - 1))
+    const duration = clamp(0.46 + distSlides * 0.12, 0.46, 0.88)
+
+    isProgrammaticScrollRef.current = true
+    const proxy = { y: startY }
+    jumpTweenRef.current = gsap.to(proxy, {
+      y: targetY,
+      duration,
+      ease: "power3.inOut",
+      onUpdate: () => {
+        window.scrollTo(0, proxy.y)
+        const pNorm = clamp((proxy.y - st.start) / span, 0, 1)
+        targetProgressRef.current = pNorm
+        displayProgressRef.current = pNorm
+        applyRef.current?.(pNorm)
+      },
+      onComplete: () => {
+        window.scrollTo(0, targetY)
+        targetProgressRef.current = targetProgress
+        displayProgressRef.current = targetProgress
+        applyRef.current?.(targetProgress)
+        jumpTweenRef.current = null
+        isProgrammaticScrollRef.current = false
+      },
+    })
   }
 
-  const backToTop = () => {
+  const backToTop = React.useCallback(() => {
+    if (jumpTweenRef.current) {
+      jumpTweenRef.current.kill()
+      jumpTweenRef.current = null
+    }
+    isProgrammaticScrollRef.current = false
     window.scrollTo({ top: 0, behavior: reduced.current ? "auto" : "smooth" })
-  }
+  }, [])
 
   const onKey = (e: React.KeyboardEvent) => {
     if (activeSheet || lastProgress.current > slideEnd + 0.02) return
-    if (e.key === "ArrowRight") go(active + 1)
-    else if (e.key === "ArrowLeft") go(active - 1)
+    if (e.key === "ArrowRight") go(targetIndexRef.current + 1)
+    else if (e.key === "ArrowLeft") go(targetIndexRef.current - 1)
     else return
     e.preventDefault()
   }
 
-  const adjustQty = (index: number, delta: number) => {
+  const adjustQty = React.useCallback((index: number, delta: number) => {
     setOrderPlaced(false)
     setCart((prev) => {
       const nextQty = (prev[index] ?? 0) + delta
@@ -706,22 +976,66 @@ export default function RotatingFlavorSlider({
       else updated[index] = nextQty
       return updated
     })
+  }, [])
+
+  const handleAddAngled = React.useCallback((idx: number) => adjustQty(idx, 1), [adjustQty])
+
+  const garnishRegistrars = React.useMemo(
+    () =>
+      Array.from({ length: n }, (_, i) => (el: HTMLImageElement | null, piece: GarnishPiece) => {
+        if (!el) return
+        const list = (garnishPieces.current[i] ??= [])
+        const existing = list.findIndex((item) => item.el === el)
+        if (existing === -1) list.push({ el, piece })
+        else list[existing] = { el, piece }
+      }),
+    [n]
+  )
+
+  const addCustomPizza = React.useCallback((payload: CustomPizzaOrderPayload) => {
+    setOrderPlaced(false)
+    setCustomCart((prev) => {
+      const idx = prev.findIndex((item) => item.signatureKey === payload.signatureKey)
+      if (idx >= 0) {
+        const next = [...prev]
+        next[idx] = { ...next[idx], qty: next[idx].qty + 1 }
+        return next
+      }
+      return [...prev, { ...payload, qty: 1 }]
+    })
+  }, [])
+
+  const adjustCustomQty = (signatureKey: string, delta: number) => {
+    setOrderPlaced(false)
+    setCustomCart((prev) =>
+      prev
+        .map((item) =>
+          item.signatureKey === signatureKey ? { ...item, qty: item.qty + delta } : item
+        )
+        .filter((item) => item.qty > 0)
+    )
   }
 
-  const totalItems = Object.values(cart).reduce((sum, qty) => sum + qty, 0)
-  const subtotal = Object.entries(cart).reduce((sum, [idx, qty]) => {
-    const price = slides[Number(idx)]?.price ?? 18
-    return sum + price * qty
-  }, 0)
+  const totalItems =
+    Object.values(cart).reduce((sum, qty) => sum + qty, 0) +
+    customCart.reduce((sum, item) => sum + item.qty, 0)
+  const totalItemsRef = React.useRef(totalItems)
+  totalItemsRef.current = totalItems
 
-  const openOrder = () => {
+  const subtotal =
+    Object.entries(cart).reduce((sum, [idx, qty]) => {
+      const price = slides[Number(idx)]?.price ?? 18
+      return sum + price * qty
+    }, 0) + customCart.reduce((sum, item) => sum + item.price * item.qty, 0)
+
+  const openOrder = React.useCallback(() => {
     setOrderPlaced(false)
     setMobileMenuOpen(false)
-    if (totalItems === 0) {
-      setCart({ [active]: 1 })
+    if (totalItemsRef.current === 0) {
+      setCart({ [last.current]: 1 })
     }
     setActiveSheet("order")
-  }
+  }, [])
 
   if (!n) return null
   const slide = slides[active]
@@ -749,8 +1063,22 @@ export default function RotatingFlavorSlider({
         tabIndex={0}
         onKeyDown={onKey}
       >
-        {/* Dynamic spotlight & deep vignette — fade cleanly to pure #d10824 into Our Craft */}
-        <div ref={glowRef} className="rfs-glow" />
+        {/* Static GPU-composited per-slide backdrop + radial glow layers (crossfaded via opacity, zero repaint) */}
+        <div ref={glowRef} className="rfs-glow">
+          {slides.map((s, i) => (
+            <div
+              key={"bg" + i}
+              ref={(el) => { bgLayers.current[i] = el }}
+              className="rfs-bg-layer"
+              style={{
+                backgroundColor: s.color,
+                backgroundImage: `radial-gradient(72% 66% at 50% 56%, ${s.glow ?? s.color} 0%, rgba(0,0,0,0) 74%)`,
+                opacity: i ? 0 : 1,
+                visibility: i ? "hidden" : "visible",
+              }}
+            />
+          ))}
+        </div>
         <div ref={vignetteRef} className="rfs-vignette" />
 
         {/* Single-row 3-zone Top Bar Contract */}
@@ -837,13 +1165,7 @@ export default function RotatingFlavorSlider({
               >
                 <FloatingGarnish
                   variant={s.garnish}
-                  registerPiece={(el, piece) => {
-                    if (!el) return
-                    const list = (garnishPieces.current[i] ??= [])
-                    const existing = list.findIndex((item) => item.el === el)
-                    if (existing === -1) list.push({ el, piece })
-                    else list[existing] = { el, piece }
-                  }}
+                  registerPiece={garnishRegistrars[i]}
                 />
               </div>
             ))}
@@ -860,11 +1182,13 @@ export default function RotatingFlavorSlider({
                   alt={i === active ? s.alt ?? s.title : ""}
                   width={900}
                   height={900}
+                  decoding="async"
                   draggable={false}
                   referrerPolicy="no-referrer"
                   style={{
                     opacity: i ? 0 : 1,
-                    transform: "scale(" + (s.cropScale ?? 1.14) + ")",
+                    visibility: i ? "hidden" : "visible",
+                    transform: "translate3d(0,0,0) scale(" + (s.cropScale ?? 1.14) + ")",
                   }}
                 />
               ))}
@@ -899,7 +1223,7 @@ export default function RotatingFlavorSlider({
               data-dir="prev"
               aria-label="Previous pizza"
               disabled={active === 0}
-              onClick={() => go(active - 1)}
+              onClick={() => go(targetIndexRef.current - 1)}
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
@@ -958,7 +1282,7 @@ export default function RotatingFlavorSlider({
               data-dir="next"
               aria-label="Next pizza"
               disabled={active === n - 1}
-              onClick={() => go(active + 1)}
+              onClick={() => go(targetIndexRef.current + 1)}
             >
               <ArrowRight className="w-5 h-5" />
             </button>
@@ -971,11 +1295,14 @@ export default function RotatingFlavorSlider({
       </section>
     </div>
 
-    {/* Act 2 Destination: Deep tomato crimson pinned 3D Our Craft section */}
-    <OurCraftSection
+    <BelowFoldActs
+      slides={slides}
       brand={brand}
+      cart={cart}
       totalItems={totalItems}
-      onOrder={openOrder}
+      onAddAngled={handleAddAngled}
+      onAddCustomPizza={addCustomPizza}
+      onOpenOrder={openOrder}
       onBackToTop={backToTop}
     />
 
@@ -1210,6 +1537,7 @@ export default function RotatingFlavorSlider({
                         type="button"
                         onClick={() => {
                           setCart({})
+                          setCustomCart([])
                           setOrderPlaced(false)
                           setActiveSheet(null)
                         }}
@@ -1278,6 +1606,48 @@ export default function RotatingFlavorSlider({
                               </div>
                             )
                           })}
+                          {customCart.map((custom) => (
+                            <div key={custom.signatureKey} className="py-4 flex items-center gap-3.5">
+                              <div className="w-14 h-14 rounded-full overflow-hidden shrink-0 bg-[#2a1f1a]">
+                                <img
+                                  src="/src/assets/images/builder_pizza_base_1798133884124.jpg"
+                                  alt={custom.name}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover scale-[1.32]"
+                                />
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <p className="font-display text-lg font-bold uppercase tracking-[0.03em] text-white truncate">
+                                  {custom.name}
+                                </p>
+                                <p className="text-[11.5px] text-white/58 truncate">
+                                  {custom.toppings.length > 0 ? custom.toppings.join(" · ") : `${custom.bakeLabel} · Plain Cheese`}
+                                </p>
+                                <p className="text-xs text-white/75 tabular-nums mt-0.5">
+                                  ${(custom.price * custom.qty).toFixed(2)}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  aria-label={"Remove one " + custom.name}
+                                  onClick={() => adjustCustomQty(custom.signatureKey, -1)}
+                                  className="w-8 h-8 rounded-full grid place-items-center bg-white/12 hover:bg-white/25 cursor-pointer"
+                                >
+                                  <Minus className="w-3.5 h-3.5" />
+                                </button>
+                                <span className="w-5 text-center text-sm font-semibold tabular-nums">{custom.qty}</span>
+                                <button
+                                  type="button"
+                                  aria-label={"Add one " + custom.name}
+                                  onClick={() => adjustCustomQty(custom.signatureKey, 1)}
+                                  className="w-8 h-8 rounded-full grid place-items-center bg-white/12 hover:bg-white/25 cursor-pointer"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
                         </div>
                       )}
 
